@@ -318,7 +318,7 @@ def load_batch(
     except AnalysisException:  # target doesn't exist yet
         pass
     incoming = incoming.select(*BRONZE_COLUMNS).cache()
-    count = incoming.count()
+    count = int(incoming.count())
     if count:
         incoming.write.format(fmt).mode("append").partitionBy(*PARTITION_COLUMNS).save(target)
     incoming.unpersist()
