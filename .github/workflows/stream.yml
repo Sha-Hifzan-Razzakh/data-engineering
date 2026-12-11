@@ -38,7 +38,8 @@ jobs:
           cache: pip
       - run: pip install -e ".[stream,dev]"
       - name: Type-check streaming helpers
-        run: mypy --strict streaming
+        # confluent-kafka re-exports admin types implicitly, so allow that one strict check.
+        run: mypy --strict --implicit-reexport streaming
       - name: Build Kafka Connect image with Debezium
         run: $COMPOSE build connect
       - name: Start platform
