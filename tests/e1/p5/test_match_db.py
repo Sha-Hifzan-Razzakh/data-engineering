@@ -94,6 +94,8 @@ def test_run_writes_names_pairs_and_scores(conn: psycopg.Connection) -> None:
         "decide",
         "cluster",
         "review",
+        "golden",
+        "metrics",
     ]
 
 
