@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -223,7 +223,8 @@ SILVER_SCHEMA = StructType(
 
 def silver_rows(spark: SparkSession) -> DataFrame:
     def us(d: date, second: int) -> int:
-        return int(datetime(d.year, d.month, d.day, 0, 0, second, tzinfo=UTC).timestamp() * 1e6)
+        midnight = datetime(d.year, d.month, d.day, tzinfo=UTC)
+        return int((midnight + timedelta(seconds=second)).timestamp() * 1_000_000)
 
     raw = [
         ("BTCUSDT", 1, "100", "1", us(D2, 1), False),
