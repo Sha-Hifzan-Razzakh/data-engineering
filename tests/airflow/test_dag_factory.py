@@ -31,13 +31,12 @@ def test_each_yaml_yields_a_dag(dags: dict[str, Any]) -> None:
 def test_expected_tasks_retries_pools_tags(dags: dict[str, Any]) -> None:
     cfpb = dags["e1_cfpb_daily"]
     assert {t.task_id for t in cfpb.tasks} == {
-        "extract",
-        "load_bronze",
-        "load_silver",
-        "load_silver_quality_gate",
+        "load",
+        "load_quality_gate",
+        "build_gold",
         PUBLISH_TASK_ID,
     }
-    extract = cfpb.get_task("extract")
+    extract = cfpb.get_task("load")
     assert extract.retries == 3
     assert extract.retry_exponential_backoff == 2.0
     assert extract.pool == "cfpb_api"
@@ -61,9 +60,11 @@ def test_task_groups(dags: dict[str, Any]) -> None:
 
 def test_gate_sits_between_load_and_publish(dags: dict[str, Any]) -> None:
     dag = dags["e1_cfpb_daily"]
-    gate = dag.get_task("load_silver_quality_gate")
-    assert {t.task_id for t in gate.upstream_list} == {"load_silver"}
-    assert {t.task_id for t in gate.downstream_list} == {PUBLISH_TASK_ID}
+    gate = dag.get_task("load_quality_gate")
+    assert {t.task_id for t in gate.upstream_list} == {"load"}
+    assert {t.task_id for t in gate.downstream_list} == {"build_gold"}
+    publish = dag.get_task(PUBLISH_TASK_ID)
+    assert {t.task_id for t in publish.upstream_list} == {"build_gold"}
 
 
 def test_publish_task_emits_the_asset(dags: dict[str, Any]) -> None:

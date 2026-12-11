@@ -435,6 +435,7 @@ class HttpJsonSource(BaseSource):
     ``records_path`` locates the list of records in a JSON body, ``record_path`` unwraps each
     item (FDIC ``data``, CFPB ``_source``), ``total_path`` locates the reported total. With
     ``response_format="csv"`` every CSV row is a record (ECB SDMX ``csvdata``).
+    ``record_transform`` (for example field renaming) runs on each record before dedup.
     """
 
     base_url: str
@@ -455,6 +456,7 @@ class HttpJsonSource(BaseSource):
     dedup_keys: tuple[str, ...] = ()
     transport: httpx.BaseTransport | None = None
     sleep: Callable[[float], None] = time.sleep
+    record_transform: Callable[[Record], Record] | None = None
     stats: ExtractStats = field(default_factory=ExtractStats, init=False)
 
     def __post_init__(self) -> None:
@@ -592,8 +594,9 @@ class HttpJsonSource(BaseSource):
                     if first_page:
                         totals.append(page.total)
                         first_page = False
-                    for record in page.records:
+                    for raw in page.records:
                         self.stats.raw_records += 1
+                        record = self.record_transform(raw) if self.record_transform else raw
                         if self.dedup_keys:
                             key = tuple(get_path(record, k) for k in self.dedup_keys)
                             digest = hashlib.sha256(
