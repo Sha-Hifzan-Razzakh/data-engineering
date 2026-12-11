@@ -1,6 +1,6 @@
 # Databricks Asset Bundle for P3, the treasury lakehouse (E1-PR-20).
-# Implemented: download_and_verify (PR-20) -> bronze_autoloader (PR-21) -> silver_trades (PR-22).
-# Later PRs add: gold_market (PR-23) -> optimize (PR-24)
+# Implemented: download_and_verify (PR-20) -> bronze_autoloader (PR-21) -> silver_trades (PR-22)
+# -> gold_market (PR-23). Later PRs add: optimize (PR-24).
 bundle:
   name: e1-p3-treasury-lakehouse
 
@@ -11,6 +11,9 @@ variables:
   max_files:
     description: Quota guard, maximum files downloaded per run
     default: "10"
+  salt_buckets:
+    description: Salted two-stage daily aggregates in gold (ADR-020); "0" turns salting off
+    default: "8"
 
 artifacts:
   repo_wheel:
@@ -96,6 +99,23 @@ resources:
               - "{{job.parameters.symbols}}"
               - --reprocess
               - "{{job.parameters.reprocess}}"
+        - task_key: gold_market
+          depends_on:
+            - task_key: silver_trades
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/04_gold_market.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --salt-buckets
+              - ${var.salt_buckets}
 
 targets:
   dev:
