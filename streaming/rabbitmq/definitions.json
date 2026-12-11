@@ -1,0 +1,26 @@
+{
+  "rabbit_version": "4.1",
+  "vhosts": [{"name": "/"}],
+  "exchanges": [
+    {"name": "alerts", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+    {"name": "alerts.dlx", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+  ],
+  "queues": [
+    {
+      "name": "alerts.notify", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-dead-letter-exchange": "alerts.dlx",
+        "x-delivery-limit": 3
+      }
+    },
+    {
+      "name": "alerts.dead", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": {"x-queue-type": "quorum"}
+    }
+  ],
+  "bindings": [
+    {"source": "alerts", "vhost": "/", "destination": "alerts.notify", "destination_type": "queue", "routing_key": "alert.#", "arguments": {}},
+    {"source": "alerts.dlx", "vhost": "/", "destination": "alerts.dead", "destination_type": "queue", "routing_key": "", "arguments": {}}
+  ]
+}

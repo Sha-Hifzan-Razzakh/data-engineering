@@ -1,0 +1,27 @@
+# Kafka topics for Epic 1 P4 (P4 tab inventory and requirements).
+# Retention: 7 days for data topics, 30 days for the dead-letter topic.
+# Applied idempotently by `python -m streaming.create_topics`.
+defaults:
+  partitions: 3
+  replication_factor: 1          # single broker (ADR-025)
+  config:
+    cleanup.policy: delete
+    retention.ms: "604800000"    # 7 days
+
+topics:
+  - name: e1bank.src.transaction
+    description: Debezium change events for src.transaction (key trans_id)
+  - name: e1bank.src.account
+    description: Debezium change events for src.account (key account_id)
+  - name: e1bank.src.loan
+    partitions: 1
+    description: Debezium change events for src.loan (key loan_id)
+  - name: e1bank.events.account
+    description: Outbox business events routed by the Debezium event router (key account_id)
+  - name: market.coinbase.trades
+    description: Coinbase market_trades flattened to one Avro record per trade (key product_id)
+  - name: e1bank.dlq
+    partitions: 1
+    description: Poison messages with error and original topic/partition/offset
+    config:
+      retention.ms: "2592000000" # 30 days
