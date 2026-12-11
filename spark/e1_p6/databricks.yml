@@ -1,0 +1,57 @@
+# Bundle for P6: load exported silver and gold into Unity Catalog with generated comments.
+# Catalog names match infra/terraform (e1_bank_dev, e1_bank_prod).
+bundle:
+  name: e1-p6-governance
+
+artifacts:
+  repo_wheel:
+    type: whl
+    path: ../..
+    build: python -m pip wheel --no-deps -w dist .
+
+variables:
+  catalog:
+    description: Target Unity Catalog catalog
+  source_root:
+    description: >-
+      Folder written by e1.catalog.export, for example
+      abfss://landing@<storage account>.dfs.core.windows.net/export
+
+resources:
+  jobs:
+    e1_p6_load_delta:
+      name: e1_p6_load_delta_${bundle.target}
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      tags:
+        epic: e1
+        project: p6
+      tasks:
+        - task_key: load_delta_and_comments
+          environment_key: default
+          spark_python_task:
+            python_file: ./src/load_delta.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --source-root
+              - ${var.source_root}
+              - --comments
+              - ${workspace.file_path}/sql/catalog_comments.sql
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies:
+              - ../../dist/*.whl
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      catalog: e1_bank_dev
+  prod:
+    mode: production
+    variables:
+      catalog: e1_bank_prod
