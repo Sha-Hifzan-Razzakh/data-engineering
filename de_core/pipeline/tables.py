@@ -185,6 +185,10 @@ def ensure_pipeline_tables(conn: psycopg.Connection, config: PipelineConfig) -> 
         if r.changed:
             logger.info(
                 "tables ensured",
-                extra={"entity": r.entity, "created": r.created, "columns_added": r.columns_added},
+                extra={
+                    "entity": r.entity,
+                    "tables_created": r.created,
+                    "columns_added": r.columns_added,
+                },
             )
     return reports

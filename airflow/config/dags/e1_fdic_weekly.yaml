@@ -1,5 +1,5 @@
-# Refreshes FDIC institutions and history; loads a new quarter of financials if one exists
-# (returns code 2 when there is none).
+# Refreshes FDIC institutions and history, loads any new quarters of financials (return code 2
+# when FDIC has no newer quarter), then refreshes gold.bank_quarter.
 dag_id: e1_fdic_weekly
 description: FDIC institutions, history and quarterly financials
 schedule: "0 3 * * 1"
@@ -11,14 +11,18 @@ priority_weight: 3
 tags: [e1, p2, fdic]
 tasks:
   - task_id: refresh
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: fdic_refresh}
+    callable: e1.p2.fdic.refresh
+    params: {}
     expand:
       param: endpoint
       values: [institutions, history]
   - task_id: load_financials
     depends_on: [refresh]
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: fdic_financials}
+    callable: e1.p2.fdic.load_financials
+    params: {catch_up: true}
     short_circuit_on_return_code: [3]
+  - task_id: build_gold
+    depends_on: [load_financials]
+    callable: e1.p2.fdic.build_gold
+    params: {}
 publishes: [e1/silver/bank]

@@ -1,0 +1,151 @@
+# specs/E1-uae-bank/P2-orchestration/fdic/pipeline.yaml
+# FDIC BankFind Suite (https://api.fdic.gov/banks, keyless): institutions (weekly full refresh),
+# quarterly financials (one REPDTE quarter per run, filter set by e1/p2/fdic.py) and structure
+# history (mergers, name and charter changes, PROCDATE window set by e1/p2/fdic.py).
+# Responses look like {"meta": {"total": N}, "data": [{"data": {...}, "score": 0}]}.
+# Field names are UPPERCASE in the API; field_map renames them to lower_snake canonical names.
+# Money fields are in thousands of US dollars; silver multiplies them by 1,000.
+version: 2
+pipeline:
+  id: e1_p2_fdic
+  owner: hifzan
+  description: FDIC institutions, financials and history into silver.bank_*, gold.bank_quarter
+  tags: [epic:e1, p2, fdic]
+
+source:
+  type: http_json
+  http:
+    base_url: https://api.fdic.gov/banks
+    params: {format: json, sort_order: ASC}
+    records_path: data
+    record_path: data
+    total_path: meta.total
+    pagination: {strategy: offset, page_size: 10000, offset_param: offset, limit_param: limit}
+    rate_limit: {per_second: 2, burst: 2}
+    timeout: 60
+    headers: {User-Agent: "e1-bank-data-platform (portfolio project)"}
+
+defaults:
+  load_type: full
+  merge: {newer_wins_column: _src_updated_at, delete_mode: none}
+  quarantine: {threshold: 0.01, on_breach: return_code_3}
+  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}
+
+entities:
+  # Weekly full refresh of every institution (active and inactive).
+  - name: institution
+    source_table: institutions
+    bronze: bronze.fdic__institution
+    silver: silver.bank_institution
+    primary_key: [cert]
+    http:
+      endpoint: /institutions
+      params:
+        fields: CERT,NAME,ADDRESS,CITY,STALP,STNAME,ZIP,ACTIVE,ESTYMD,BKCLASS,OFFICES,WEBADDR,DATEUPDT
+        sort_by: CERT
+      field_map:
+        cert: CERT
+        name: NAME
+        address: ADDRESS
+        city: CITY
+        stalp: STALP
+        stname: STNAME
+        zip: ZIP
+        active: ACTIVE
+        estymd: ESTYMD
+        bkclass: BKCLASS
+        offices: OFFICES
+        webaddr: WEBADDR
+        dateupdt: DATEUPDT
+    columns:
+      - {source: cert, target: cert, type: integer, nullable: false}
+      - {source: name, target: name, type: text, nullable: false, transform: blank_to_null}
+      - {source: address, target: address, type: text, transform: blank_to_null}
+      - {source: city, target: city, type: text, transform: blank_to_null}
+      - {source: stalp, target: state_code, type: char(2), transform: upper}
+      - {source: zip, target: zip, type: text, transform: blank_to_null}
+      - {source: active, target: is_active, type: boolean, nullable: false}
+      - {source: estymd, target: established_date, type: date, transform: parse_date}
+      - {source: bkclass, target: charter_class, type: text, transform: blank_to_null}
+      - {source: offices, target: office_count, type: integer}
+      - {source: webaddr, target: website, type: text, transform: blank_to_null}
+      - {source: dateupdt, target: fdic_updated_date, type: date, transform: parse_date}
+
+  # One quarter per run: e1/p2/fdic.py adds filters=REPDTE:<YYYYMMDD> for the next quarter end.
+  - name: financials
+    source_table: financials
+    bronze: bronze.fdic__financials
+    silver: silver.bank_financials
+    primary_key: [cert, quarter_end]
+    http:
+      endpoint: /financials
+      params:
+        fields: CERT,REPDTE,ASSET,DEP,NETINC
+        sort_by: CERT
+      field_map:
+        cert: CERT
+        repdte: REPDTE
+        asset: ASSET
+        dep: DEP
+        netinc: NETINC
+    columns:
+      - {source: cert, target: cert, type: integer, nullable: false}
+      - {source: repdte, target: quarter_end, type: date, nullable: false, transform: parse_date(YYYYMMDD)}
+      - {source: asset, target: asset_usd, type: "numeric(18,0)", transform: scale(1000)}
+      - {source: dep, target: deposits_usd, type: "numeric(18,0)", transform: scale(1000)}
+      - {source: netinc, target: net_income_usd, type: "numeric(18,0)", transform: scale(1000)}
+    checks:
+      - id: F01
+        expression: "quarter_end = (date_trunc('quarter', quarter_end) + interval '3 months' - interval '1 day')::date"
+        reason: quarter_end (REPDTE) is not a quarter-end date
+      - id: F02
+        expression: "asset_usd IS NULL OR asset_usd >= 0"
+        reason: asset_usd is negative
+
+  # Structure-change events; e1/p2/fdic.py adds filters=PROCDATE:[<since> TO *].
+  # Acquirer/outgoing/surviving field names (ACQ_CERT, OUT_CERT, SUR_CERT) and PCERT are
+  # unverified: confirm on the first real pull (the drift snapshot lists every field seen).
+  - name: history
+    source_table: history
+    bronze: bronze.fdic__history
+    silver: silver.bank_history
+    primary_key: [event_id]
+    http:
+      endpoint: /history
+      params:
+        sort_by: PROCDATE
+      field_map:
+        cert: CERT
+        instname: INSTNAME
+        changecode: CHANGECODE
+        changecode_desc: CHANGECODE_DESC
+        effdate: EFFDATE
+        procdate: PROCDATE
+        acq_cert: ACQ_CERT
+        out_cert: OUT_CERT
+        sur_cert: SUR_CERT
+        pcert: PCERT
+    columns:
+      - {source: [cert, changecode, effdate, procdate], target: event_id, type: char(64), nullable: false, transform: sha256}
+      - {source: cert, target: cert, type: integer, nullable: false}
+      - {source: instname, target: institution_name, type: text, transform: blank_to_null}
+      - {source: changecode, target: change_code, type: text, nullable: false, transform: blank_to_null}
+      - {source: changecode_desc, target: change_description, type: text, transform: blank_to_null}
+      - {source: effdate, target: effective_date, type: date, nullable: false, transform: parse_date}
+      - {source: procdate, target: processed_date, type: date, transform: parse_date}
+      - {source: [acq_cert, pcert], target: acquirer_cert, type: integer, transform: first_present}
+      - {source: out_cert, target: outgoing_cert, type: integer}
+      - {source: [sur_cert, pcert], target: surviving_cert, type: integer, transform: first_present}
+      # Merger codes (e.g. 223 "Merger - Without Assistance") are only partly documented, so the
+      # flag comes from the description; tighten to a code list once confirmed.
+      - {source: changecode_desc, target: is_merger, type: boolean, nullable: false, transform: matches(merg)}
+
+gold:
+  - table: gold.bank_quarter
+    kind: periodic_snapshot
+    grain: [cert, quarter_end_date_sk]
+    ddl: sql/e1/p2/gold/ddl/020_bank_quarter.sql
+    build: sql/e1/p2/gold/refresh/bank_quarter.sql
+    depends_on: [silver.bank_financials, silver.bank_institution]
+
+alerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}
