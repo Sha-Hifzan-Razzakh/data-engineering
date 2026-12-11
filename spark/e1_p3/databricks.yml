@@ -1,6 +1,6 @@
 # Databricks Asset Bundle for P3, the treasury lakehouse (E1-PR-20).
-# Only download_and_verify is implemented here; later PRs add the remaining tasks:
-#   bronze_autoloader (PR-21) -> silver_trades (PR-22) -> gold_market (PR-23) -> optimize (PR-24)
+# Implemented: download_and_verify (PR-20) -> bronze_autoloader (PR-21).
+# Later PRs add: silver_trades (PR-22) -> gold_market (PR-23) -> optimize (PR-24)
 bundle:
   name: e1-p3-treasury-lakehouse
 
@@ -62,6 +62,19 @@ resources:
               - "{{job.parameters.month}}"
               - --max-files
               - ${var.max_files}
+        - task_key: bronze_autoloader
+          depends_on:
+            - task_key: download_and_verify
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/02_bronze_autoloader.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
 
 targets:
   dev:
