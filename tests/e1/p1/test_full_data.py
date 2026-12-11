@@ -35,7 +35,8 @@ def test_full_berka_dimensions(pg_dsn: str) -> None:
             "SELECT (SELECT count(*) FROM gold.dim_account WHERE account_sk > 0),"
             " (SELECT count(*) FROM gold.dim_client WHERE client_sk > 0),"
             " (SELECT count(*) FROM gold.dim_district WHERE district_sk > 0),"
-            " (SELECT count(*) FROM gold.dim_account WHERE account_sk > 0 AND owner_client_sk = -1),"
+            " (SELECT count(*) FROM gold.dim_account"
+            "  WHERE account_sk > 0 AND owner_client_sk = -1),"
             " (SELECT count(*) FROM gold.dim_account WHERE has_loan),"
             " (SELECT count(*) FROM gold.dim_account WHERE card_type IS NOT NULL)"
         ).fetchone()
