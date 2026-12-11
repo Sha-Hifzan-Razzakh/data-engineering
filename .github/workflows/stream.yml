@@ -125,15 +125,18 @@ jobs:
       - run: pip install -e ".[stream,spark,dev]"
       - name: Type-check the balance job and the alert consumer
         run: mypy --strict --implicit-reexport streaming/spark streaming/alerts_consumer.py
-      - name: Unit tests (rules, dedup window, inferred accounts, publish/retry/DLX logic)
-        run: >-
-          pytest -q tests/streaming/test_alert_config.py tests/streaming/test_alerts_consumer.py
-          tests/streaming/test_rabbit_publish.py tests/streaming/test_pg_sink.py
-          tests/streaming/spark/test_balance_alerts.py
       - name: Build Kafka Connect image with Debezium
         run: $COMPOSE build connect
       - name: Start platform
         run: $COMPOSE up -d --wait --wait-timeout 360
+      - name: Unit tests (rules, dedup window, inferred accounts, publish/retry/DLX logic)
+        # Database tests create a throwaway database per test on the platform's Postgres.
+        env:
+          E1_TEST_DSN: postgresql://e1bank:e1bank@localhost:5432/postgres
+        run: >-
+          pytest -q -rs tests/streaming/test_alert_config.py tests/streaming/test_alerts_consumer.py
+          tests/streaming/test_rabbit_publish.py tests/streaming/test_pg_sink.py
+          tests/streaming/spark/test_balance_alerts.py
       - name: Create topics
         run: python -m streaming.create_topics
       - name: Apply RabbitMQ definitions
