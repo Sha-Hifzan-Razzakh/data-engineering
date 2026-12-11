@@ -1,0 +1,24 @@
+# Advances the Berka replay one day, then runs the P1 engine to silver for every entity.
+dag_id: e1_berka_daily
+description: Berka replay plus the P1 engine to silver
+schedule: "0 1 * * *"
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 1
+priority_weight: 10
+tags: [e1, p1, berka]
+tasks:
+  - task_id: replay_advance
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: replay_advance, days: 1}
+  - task_id: load_silver
+    group: p1_engine
+    depends_on: [replay_advance]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: p1_engine_to_silver}
+    expand:
+      param: entity
+      values: [district, account, client, disposition, standing_order, loan, card, transaction]
+    short_circuit_on_return_code: [3]
+publishes: [e1/silver/berka]
+on_failure: [log, alert, ctl_run_failed]

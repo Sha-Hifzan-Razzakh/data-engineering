@@ -1,0 +1,24 @@
+# Re-pulls the last 30 days of CFPB complaints (late company responses), MERGE on complaint_id.
+dag_id: e1_cfpb_daily
+description: CFPB complaints, rolling 30-day window
+schedule: "0 6 * * *"
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 3
+pool: cfpb_api
+priority_weight: 5
+tags: [e1, p2, cfpb]
+tasks:
+  - task_id: extract
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: cfpb_extract, window_days: 30}
+  - task_id: load_bronze
+    depends_on: [extract]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: cfpb_bronze}
+  - task_id: load_silver
+    depends_on: [load_bronze]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: cfpb_silver}
+    short_circuit_on_return_code: [3]
+publishes: [e1/silver/complaint]

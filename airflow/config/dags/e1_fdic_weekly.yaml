@@ -1,0 +1,24 @@
+# Refreshes FDIC institutions and history; loads a new quarter of financials if one exists
+# (returns code 2 when there is none).
+dag_id: e1_fdic_weekly
+description: FDIC institutions, history and quarterly financials
+schedule: "0 3 * * 1"
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 1
+pool: fdic_api
+priority_weight: 3
+tags: [e1, p2, fdic]
+tasks:
+  - task_id: refresh
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: fdic_refresh}
+    expand:
+      param: endpoint
+      values: [institutions, history]
+  - task_id: load_financials
+    depends_on: [refresh]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: fdic_financials}
+    short_circuit_on_return_code: [3]
+publishes: [e1/silver/bank]
