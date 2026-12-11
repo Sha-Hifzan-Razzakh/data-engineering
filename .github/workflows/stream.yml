@@ -41,7 +41,8 @@ jobs:
       - run: pip install -e ".[stream,dev]"
       - name: Type-check streaming helpers
         # confluent-kafka re-exports admin types implicitly, so allow that one strict check.
-        run: mypy --strict --implicit-reexport streaming
+        # streaming/spark needs pyspark and is type-checked in the cdc-to-silver job.
+        run: mypy --strict --implicit-reexport streaming --exclude streaming/spark
       - name: Build Kafka Connect image with Debezium
         run: $COMPOSE build connect
       - name: Start platform
@@ -60,6 +61,43 @@ jobs:
         run: python -m streaming.register_connectors
       - name: Replication slot guard (both slots active)
         run: python -m streaming.slot_guard
+      - name: Logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200
+      - name: Stop platform
+        if: always()
+        run: $COMPOSE down -v
+
+  cdc-to-silver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      E1_SPARK_LOCAL_IP: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -e ".[stream,spark,dev]"
+      - name: Type-check the Spark job
+        run: mypy --strict --implicit-reexport streaming/spark
+      - name: Unit tests (static batches on local Spark)
+        run: pytest tests/streaming/spark -q
+      - name: Build Kafka Connect image with Debezium
+        run: $COMPOSE build connect
+      - name: Start platform
+        run: $COMPOSE up -d --wait --wait-timeout 360
+      - name: Create topics
+        run: python -m streaming.create_topics
+      - name: Replay the fixture through Postgres and Debezium
+        run: python -m streaming.cdc_smoke
+      - name: cdc_to_silver end to end (counts, offset-reset replay, soft delete, dead letter)
+        run: python -m streaming.spark.cdc_e2e
       - name: Logs on failure
         if: failure()
         run: $COMPOSE logs --no-color --tail 200
