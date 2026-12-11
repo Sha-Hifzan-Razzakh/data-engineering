@@ -25,6 +25,8 @@ dev = [
     "respx>=0.21",
     "pyarrow>=16",  # Parquet export tests (E1-PR-36) run in CI
     "fastapi>=0.111",  # gold API tests (E1-PR-40) run in CI
+    "rapidfuzz>=3.9",  # P5 matching tests (E1-PR-32..34) run in CI
+    "networkx>=3.3",
 ]
 # Area extras are declared up front so parallel PRs never edit the same dependency lines.
 spark = ["pyspark>=3.5,<4", "delta-spark>=3.2,<4"]
