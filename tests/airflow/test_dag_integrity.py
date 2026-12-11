@@ -26,7 +26,8 @@ def _dagbag_class() -> Any:
 
 @pytest.fixture(scope="module")
 def dagbag() -> Any:
-    return _dagbag_class()(dag_folder=str(DAGS_DIR), include_examples=False)
+    # Examples are off via AIRFLOW__CORE__LOAD_EXAMPLES; 3.4 dropped the include_examples argument.
+    return _dagbag_class()(dag_folder=str(DAGS_DIR))
 
 
 def test_every_dag_file_imports(dagbag: Any) -> None:
