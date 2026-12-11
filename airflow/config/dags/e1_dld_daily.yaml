@@ -1,23 +1,32 @@
-# Pulls the last 7 days of Dubai Land Department datasets, MERGE on their keys.
+# Loads new Dubai Land Department files from data/landing/dld/<dataset>/, then builds gold.
+# Each file is one audited run, remembered by checksum in ctl.landing_file and archived after
+# it loads, so a file is never loaded twice. Set mode: api on load to read the Dubai Pulse API
+# instead (needs DUBAI_PULSE_CLIENT_ID / DUBAI_PULSE_CLIENT_SECRET).
+# No new file: each load returns 2 and gold returns 2 (nothing changed). The quality gate only
+# closes on 3, so an empty landing folder never raises a quality alert.
+# e1.p2.dld.sense_landing reports pending files for a sensor-style DAG or a manual check.
 dag_id: e1_dld_daily
-description: DLD transactions, projects, developers and brokers
+description: DLD transactions, projects and brokers from the landing folder
 schedule: "0 7 * * *"
 timezone: Asia/Dubai
 start_date: 2026-09-01
-max_active_runs: 3
+max_active_runs: 1            # one run at a time: files move to the archive as they load
 pool: dubai_pulse_api
 priority_weight: 5
 tags: [e1, p2, dld]
 tasks:
-  - task_id: extract
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: dld_extract, window_days: 7}
+  - task_id: load
+    callable: e1.p2.dld.load_dataset
+    params:
+      mode: files
+      interval_start: "{{ data_interval_start }}"
+      interval_end: "{{ data_interval_end }}"
     expand:
       param: dataset
-      values: [transactions, projects, developers, brokers]
-  - task_id: load_silver
-    depends_on: [extract]
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: dld_silver}
+      values: [transactions, projects, brokers]
     short_circuit_on_return_code: [3]
+  - task_id: build_gold
+    depends_on: [load]
+    callable: e1.p2.dld.build_gold
+    params: {}
 publishes: [e1/silver/property_transaction]
