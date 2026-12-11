@@ -43,3 +43,9 @@ def test_breaking_variant_cannot_read_old_records() -> None:
     reader = fastavro.parse_schema(rs.breaking_variant(event.schema))
     with pytest.raises(Exception):  # noqa: B017 - fastavro raises a schema resolution error
         fastavro.schemaless_reader(buf, fastavro.parse_schema(event.schema), reader)
+
+
+def test_non_outbox_schemas_are_skipped() -> None:
+    """coinbase_trade.avsc (namespace e1bank.market) shares the folder but isn't an outbox event."""
+    names = {s.event_type for s in rs.load_schemas()}
+    assert names == {"AccountOpened", "LoanStatusChanged", "TransactionPosted"}
