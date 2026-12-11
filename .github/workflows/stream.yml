@@ -151,3 +151,48 @@ jobs:
       - name: Stop platform
         if: always()
         run: $COMPOSE down -v
+
+  price-and-stream-ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      E1_SPARK_LOCAL_IP: 127.0.0.1
+      SPARK_LOCAL_IP: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -e ".[stream,spark,dev]"
+      - name: Type-check the price job and the stream operations
+        run: mypy --strict --implicit-reexport streaming/spark streaming/ops
+      - name: Build Kafka Connect image with Debezium
+        run: $COMPOSE build connect
+      - name: Start platform
+        run: $COMPOSE up -d --wait --wait-timeout 360
+      - name: Unit and database tests (late split, dedup, OHLCV, lag, reconciliation, L01, gaps)
+        # Database tests create a throwaway database per test on the platform's Postgres.
+        env:
+          E1_TEST_DSN: postgresql://e1bank:e1bank@localhost:5432/postgres
+        run: >-
+          pytest -q -rs tests/streaming/spark/test_price_minute.py
+          tests/streaming/test_stream_ops.py
+      - name: Create topics
+        run: python -m streaming.create_topics
+      - name: price_minute end to end (bars, 90 s and 3 min late trades, p95 latency, kill -9, reconciliation, lag)
+        run: python -m streaming.ops.price_e2e
+      - name: balance_and_alerts kill -9 drill (no missing or duplicate alerts)
+        run: python -m streaming.ops.balance_drill --prepare
+      - name: Scheduled stream operations, one pass (slot guard, consumer lag, latency L01, reconciliation)
+        run: python -m streaming.ops.scheduler --once
+      - name: Logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200
+      - name: Stop platform
+        if: always()
+        run: $COMPOSE down -v
