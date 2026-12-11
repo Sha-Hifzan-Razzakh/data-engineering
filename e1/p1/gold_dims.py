@@ -163,6 +163,25 @@ def _run_steps(
     return out
 
 
+def refresh_dims(
+    conn: psycopg.Connection[Any],
+    run_id: int,
+    *,
+    as_of: date,
+    start_no: int = 1,
+    date_start: date = DATE_START,
+    date_end: date = DATE_END,
+) -> list[StepResult]:
+    """Create and refresh the four dimensions inside the caller's transaction.
+
+    No ``ctl.run`` is opened or closed here: ``build_dims`` wraps this in its own run, and the
+    engine (``engine run``) calls it under the engine's run with ``start_no`` after its steps.
+    """
+    ensure_gold_dimensions(conn)
+    params = {"run_id": run_id, "as_of": as_of, "start": date_start, "end": date_end}
+    return _run_steps(conn, run_id, params, start_no=start_no)
+
+
 def build_dims(
     loaded: LoadedConfig,
     *,
@@ -184,9 +203,9 @@ def build_dims(
         result = DimsResult(run_id=run_id, as_of=clock)
         try:
             with conn.transaction():
-                ensure_gold_dimensions(conn)
-                params = {"run_id": run_id, "as_of": clock, "start": date_start, "end": date_end}
-                result.steps = _run_steps(conn, run_id, params, start_no=1)
+                result.steps = refresh_dims(
+                    conn, run_id, as_of=clock, date_start=date_start, date_end=date_end
+                )
                 _close_run(conn, run_id, ReturnCode.SUCCESS, result.changed)
         except Exception:
             with conn.transaction():

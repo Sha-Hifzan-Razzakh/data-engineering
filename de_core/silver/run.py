@@ -495,70 +495,94 @@ def run_silver(
     check_schema: bool = True,
     from_stage: bool = False,
     profile: QualityProfile | None = None,
+    conn: psycopg.Connection[Any] | None = None,
 ) -> SilverRunResult:
     """Load the bronze rows of ``run_id`` (default: the latest bronze run) into silver.
 
     ``from_stage`` skips rebuilding and re-validating the source stages and uses them as they
     are (for example after ``engine reprocess`` appended resolved rows).
+
+    The engine (``engine run``) passes its own open ``conn``: the load then runs as a savepoint
+    inside the engine's transaction, so the MERGE commits together with gold and the
+    watermark, or not at all.
     """
+    if conn is not None:
+        return _run_silver(
+            conn, loaded, run_id, entities, source_dsn, check_schema, from_stage, profile
+        )
+    with psycopg.connect(dsn, autocommit=True, application_name="de_core.silver") as own:
+        return _run_silver(
+            own, loaded, run_id, entities, source_dsn, check_schema, from_stage, profile
+        )
+
+
+def _run_silver(
+    conn: psycopg.Connection[Any],
+    loaded: LoadedConfig,
+    run_id: int | None,
+    entities: Sequence[str] | None,
+    source_dsn: str | None,
+    check_schema: bool,
+    from_stage: bool,
+    profile: QualityProfile | None,
+) -> SilverRunResult:
     pid = loaded.config.pipeline.id
     selected = reference_order(_selected(loaded, entities))
-    with psycopg.connect(dsn, autocommit=True, application_name="de_core.silver") as conn:
-        register(conn, loaded, profile)
-        rid = run_id if run_id is not None else latest_bronze_run(conn, pid)
-        out = SilverRunResult(rid)
-        if check_schema:
-            try:
-                out.drift = _check_drift(loaded, conn, selected, source_dsn)
-            except Exception as exc:
-                conn.execute(
-                    "INSERT INTO ctl.step_log (run_id, step_no, step, status, return_code,"
-                    " message, ended_at) VALUES (%s, %s, 'schema_drift', 'failed', 4, %s, now())",
-                    (rid, _next_step(conn, rid), str(exc)),
-                )
-                raise
-        with conn.transaction():
-            out.code_map_rows = apply_code_map(conn, loaded)
-            owners = _silver_owner(loaded.config.resolved_entities())
-            source_stage = {e.name: source_stage_name(e.name) for e in selected}
-            validated: dict[str, ValidationResult | None] = {}
-            if from_stage:
-                missing = [s for s in source_stage.values() if not _exists(conn, s)]
-                if missing:
-                    raise ConfigError(f"--from-stage but stages are missing: {', '.join(missing)}")
-                validated = {e.name: None for e in selected}
-            else:
-                for ent in selected:  # every stage first: reference rules see same-run parents
-                    _clear_run_quarantine(conn, ent, rid)
-                    build_source_stage(conn, ent, rid)
-                for ent in selected:
-                    res = validate_stage(
-                        conn,
-                        run_id=rid,
-                        entity=ent,
-                        rules=load_rules(conn, pid, ent.name, layer="source"),
-                        stage=source_stage[ent.name],
-                        stage_of=source_stage,
-                    )
-                    log_result(conn, rid, res)
-                    validated[ent.name] = res
-            target_stage: dict[str, str] = {}
+    register(conn, loaded, profile)
+    rid = run_id if run_id is not None else latest_bronze_run(conn, pid)
+    out = SilverRunResult(rid)
+    if check_schema:
+        try:
+            out.drift = _check_drift(loaded, conn, selected, source_dsn)
+        except Exception as exc:
+            conn.execute(
+                "INSERT INTO ctl.step_log (run_id, step_no, step, status, return_code,"
+                " message, ended_at) VALUES (%s, %s, 'schema_drift', 'failed', 4, %s, now())",
+                (rid, _next_step(conn, rid), str(exc)),
+            )
+            raise
+    with conn.transaction():
+        out.code_map_rows = apply_code_map(conn, loaded)
+        owners = _silver_owner(loaded.config.resolved_entities())
+        source_stage = {e.name: source_stage_name(e.name) for e in selected}
+        validated: dict[str, ValidationResult | None] = {}
+        if from_stage:
+            missing = [s for s in source_stage.values() if not _exists(conn, s)]
+            if missing:
+                raise ConfigError(f"--from-stage but stages are missing: {', '.join(missing)}")
+            validated = {e.name: None for e in selected}
+        else:
+            for ent in selected:  # every stage first: reference rules see same-run parents
+                _clear_run_quarantine(conn, ent, rid)
+                build_source_stage(conn, ent, rid)
             for ent in selected:
-                res_e = _load_entity(
+                res = validate_stage(
                     conn,
-                    loaded,
-                    ent,
-                    rid,
-                    source_stage[ent.name],
-                    validated[ent.name],
-                    owners,
-                    target_stage,
+                    run_id=rid,
+                    entity=ent,
+                    rules=load_rules(conn, pid, ent.name, layer="source"),
+                    stage=source_stage[ent.name],
+                    stage_of=source_stage,
                 )
-                out.entities.append(res_e)
-        log.info(
-            "silver finished",
-            extra={"pipeline_id": pid, "run_id": rid, "return_code": int(out.return_code)},
-        )
+                log_result(conn, rid, res)
+                validated[ent.name] = res
+        target_stage: dict[str, str] = {}
+        for ent in selected:
+            res_e = _load_entity(
+                conn,
+                loaded,
+                ent,
+                rid,
+                source_stage[ent.name],
+                validated[ent.name],
+                owners,
+                target_stage,
+            )
+            out.entities.append(res_e)
+    log.info(
+        "silver finished",
+        extra={"pipeline_id": pid, "run_id": rid, "return_code": int(out.return_code)},
+    )
     return out
 
 
