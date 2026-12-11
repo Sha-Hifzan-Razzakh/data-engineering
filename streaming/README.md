@@ -74,7 +74,7 @@ publication, each with its own replication slot:
 
 The replay writes `src.outbox` rows (AccountOpened, TransactionPosted, LoanStatusChanged) in
 the same transaction as the day's changes, so an event exists only if its change committed.
-The captured tables use `REPLICA IDENTITY FULL`; both connectors send heartbeats through
+The router takes the message timestamp from the change's commit time: `src.outbox.created_at` is `timestamptz`, which Debezium emits as a string, while the router's timestamp field must be INT64. The captured tables use `REPLICA IDENTITY FULL`; both connectors send heartbeats through
 `src.debezium_heartbeat` so their slots keep advancing.
 
 **Event contracts.** The three event payloads are Avro schemas in `streaming/schemas/`,

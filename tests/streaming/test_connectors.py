@@ -44,7 +44,9 @@ def test_outbox_router_settings_match_the_spec() -> None:
     assert config["transforms.outbox.table.field.event.id"] == "event_id"
     assert config["transforms.outbox.table.field.event.key"] == "aggregate_id"
     assert config["transforms.outbox.table.field.event.payload"] == "payload"
-    assert config["transforms.outbox.table.field.event.timestamp"] == "created_at"
+    # timestamptz reaches the router as a ZonedTimestamp string, but the router's timestamp
+    # field must be INT64; without it the message timestamp is the change's commit time.
+    assert "transforms.outbox.table.field.event.timestamp" not in config
     assert config["transforms.outbox.route.by.field"] == "aggregate_type"
     assert config["transforms.outbox.table.expand.json.payload"] == "true"
     assert (
