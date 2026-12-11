@@ -1,0 +1,27 @@
+# Pulls ECB USD and CZK reference rates, derives AED through the USD peg, fills holiday gaps.
+dag_id: e1_ecb_rates
+description: ECB reference rates and AED derivation
+schedule: "30 19 * * 1-5"
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 3
+pool: ecb_api
+priority_weight: 9
+tags: [e1, p2, ecb, fx]
+tasks:
+  - task_id: pull_rates
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: ecb_pull}
+    expand:
+      param: currency
+      values: [USD, CZK]
+  - task_id: derive_aed
+    depends_on: [pull_rates]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: derive_aed, usd_peg: 3.6725}
+  - task_id: fill_gaps
+    depends_on: [derive_aed]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: carry_forward}
+    short_circuit_on_return_code: [3]
+publishes: [e1/silver/fx_rate_daily]

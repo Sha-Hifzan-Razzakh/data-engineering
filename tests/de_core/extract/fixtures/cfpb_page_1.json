@@ -1,0 +1,39 @@
+{
+ "took": 3,
+ "hits": {
+  "total": {
+   "value": 5,
+   "relation": "eq"
+  },
+  "hits": [
+   {
+    "_index": "complaint-public",
+    "_source": {
+     "complaint_id": "9000001",
+     "date_received": "2026-11-01",
+     "product": "Checking or savings account",
+     "issue": "Managing an account",
+     "company": "EXAMPLE BANK 1",
+     "state": "TX",
+     "company_response": "Closed with explanation",
+     "timely": "Yes",
+     "tags": null
+    }
+   },
+   {
+    "_index": "complaint-public",
+    "_source": {
+     "complaint_id": "9000002",
+     "date_received": "2026-11-01",
+     "product": "Checking or savings account",
+     "issue": "Managing an account",
+     "company": "EXAMPLE BANK 0",
+     "state": "TX",
+     "company_response": "Closed with explanation",
+     "timely": "Yes",
+     "tags": null
+    }
+   }
+  ]
+ }
+}

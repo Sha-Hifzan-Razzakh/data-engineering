@@ -80,17 +80,157 @@ class Extraction(_Model):
     page_size: int = Field(default=50_000, gt=0)
 
 
+ParamValue = str | int | float | bool
+
+
+class HttpAuth(_Model):
+    """How requests authenticate. Secrets come in through ``${ENV}`` substitution."""
+
+    kind: Literal["none", "api_key", "bearer", "oauth_client_credentials"] = "none"
+    name: str = "X-Api-Key"
+    location: Literal["header", "query"] = "header"
+    value: str | None = None
+    token: str | None = None
+    token_url: str | None = None
+    client_id: str | None = None
+    client_secret: str | None = None
+    scope: str | None = None
+
+    @model_validator(mode="after")
+    def _required(self) -> HttpAuth:
+        needed = {
+            "api_key": ["value"],
+            "bearer": ["token"],
+            "oauth_client_credentials": ["token_url", "client_id", "client_secret"],
+        }.get(self.kind, [])
+        missing = [f for f in needed if getattr(self, f) is None]
+        if missing:
+            raise ValueError(f"auth kind {self.kind!r} needs {', '.join(missing)}")
+        return self
+
+
+class HttpPagination(_Model):
+    """Which paginator reads the endpoint and with which parameter names."""
+
+    strategy: Literal["offset", "page_number", "cursor", "none"] = "none"
+    page_size: int = Field(default=100, gt=0)
+    offset_param: str = "offset"
+    limit_param: str = "limit"
+    page_param: str = "page"
+    size_param: str = "per_page"
+    start: int = 1
+    next_path: str | None = None
+    cursor_param: str | None = None
+
+    @model_validator(mode="after")
+    def _cursor(self) -> HttpPagination:
+        if self.strategy == "cursor" and not self.next_path:
+            raise ValueError("cursor pagination needs next_path")
+        return self
+
+
+class HttpDateSlicing(_Model):
+    """Read a date range in windows. ``rolling_days`` re-reads the days before the interval end."""
+
+    from_param: str
+    to_param: str
+    step: Duration = timedelta(days=1)
+    overlap: Duration = timedelta(0)
+    fmt: str = "%Y-%m-%d"
+    rolling_days: int | None = Field(default=None, gt=0)
+
+
+class HttpRateLimit(_Model):
+    per_second: float = Field(gt=0)
+    burst: int = Field(default=1, ge=1)
+
+
+class HttpEndpoint(_Model):
+    """Endpoint settings. ``source.http`` gives defaults; each entity's ``http`` overrides them.
+
+    ``field_map`` renames source fields to the canonical names the columns read
+    (``canonical: json.path``); dotted paths flatten nested objects. Unmapped fields are kept,
+    so bronze never loses a field.
+    """
+
+    base_url: str | None = None
+    endpoint: str | None = None
+    params: dict[str, ParamValue] = Field(default_factory=dict)
+    headers: dict[str, str] = Field(default_factory=dict)
+    response_format: Literal["json", "csv"] | None = None
+    records_path: str | None = None
+    record_path: str | None = None
+    total_path: str | None = None
+    auth: HttpAuth | None = None
+    pagination: HttpPagination | None = None
+    date_slicing: HttpDateSlicing | None = None
+    rate_limit: HttpRateLimit | None = None
+    concurrency: int | None = Field(default=None, ge=1)
+    timeout: float | None = Field(default=None, gt=0)
+    dedup_keys: list[str] = Field(default_factory=list)
+    field_map: dict[str, str] = Field(default_factory=dict)
+
+    def merged(self, override: HttpEndpoint | None) -> HttpEndpoint:
+        """These settings with every field ``override`` sets replacing them (params merge)."""
+        if override is None:
+            return self
+        data = self.model_dump(exclude_unset=True)
+        data.update(override.model_dump(exclude_unset=True))
+        data["params"] = {**self.params, **override.params}
+        data["headers"] = {**self.headers, **override.headers}
+        return HttpEndpoint.model_validate(data)
+
+
+class BulkFile(_Model):
+    """A full extract published as a file (CSV, optionally inside a ZIP) for first loads.
+
+    ``url`` is downloaded (streamed to a temporary file); ``path`` reads a local file instead.
+    Headers are normalised to snake_case, then ``field_map`` renames them like the API's.
+    """
+
+    url: str | None = None
+    path: str | None = None
+    member: str | None = None
+    encoding: str = "utf-8"
+    delimiter: str = ","
+    field_map: dict[str, str] = Field(default_factory=dict)
+
+    def merged(self, override: BulkFile | None) -> BulkFile:
+        if override is None:
+            return self
+        data = self.model_dump(exclude_unset=True)
+        data.update(override.model_dump(exclude_unset=True))
+        data["field_map"] = {**self.field_map, **override.field_map}
+        return BulkFile.model_validate(data)
+
+
 class Source(_Model):
     type: Literal["postgres", "http_json", "file"]
-    connection: str
-    schema_name: str = Field(alias="schema")
+    connection: str | None = None
+    schema_name: str | None = Field(default=None, alias="schema")
     discovery: Discovery = Field(default_factory=Discovery)
     extraction: Extraction = Field(default_factory=Extraction)
+    http: HttpEndpoint | None = None
+    bulk: BulkFile | None = None
 
     @field_validator("schema_name")
     @classmethod
-    def _schema(cls, value: str) -> str:
-        return _check_ident(value, "source schema")
+    def _schema(cls, value: str | None) -> str | None:
+        return None if value is None else _check_ident(value, "source schema")
+
+    @model_validator(mode="after")
+    def _by_type(self) -> Source:
+        if self.type == "postgres":
+            missing = [
+                n
+                for n, v in (("connection", self.connection), ("schema", self.schema_name))
+                if v is None
+            ]
+            if missing:
+                raise ValueError(f"a postgres source needs {', '.join(missing)}")
+        if self.type == "http_json" and (self.http is None or not self.http.base_url):
+            raise ValueError("an http_json source needs http.base_url")
+        return self
 
 
 class Watermark(_Model):
@@ -201,6 +341,26 @@ class ColumnSpec(_Model):
         return [self.source] if isinstance(self.source, str) else list(self.source)
 
 
+class EntityCheck(_Model):
+    """A row-level check over the typed staging row; failing rows are quarantined.
+
+    ``expression`` is SQL that is true for a passing row. It may use ``{interval_start}`` and
+    ``{interval_end}``, bound as parameters at run time.
+    """
+
+    id: str
+    expression: str
+    reason: str
+    action: Literal["quarantine", "warn"] = "quarantine"
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not re.match(r"^[A-Za-z][A-Za-z0-9_]*$", value):
+            raise ValueError(f"check id {value!r} must be letters, digits and underscores")
+        return value
+
+
 class Route(_Model):
     quarantine: str | None = None
 
@@ -225,6 +385,9 @@ class Entity(_Model):
     quality_profile: str | None = None
     route: Route = Field(default_factory=Route)
     enabled: bool = True
+    http: HttpEndpoint | None = None
+    bulk: BulkFile | None = None
+    checks: list[EntityCheck] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -284,6 +447,7 @@ class GoldTable(_Model):
     table: str
     kind: GoldKind | None = None
     build: str | None = None
+    ddl: str | None = None
     scd: Literal[1, 2] | None = None
     natural_key: list[str] = Field(default_factory=list)
     grain: list[str] = Field(default_factory=list)
@@ -324,6 +488,8 @@ class ResolvedEntity(_Model):
     schema_drift: SchemaDriftPolicy
     observability: Observability
     quarantine_table: str | None
+    http: HttpEndpoint | None = None
+    bulk: BulkFile | None = None
 
     @property
     def name(self) -> str:
@@ -388,6 +554,8 @@ class PipelineConfig(_Model):
             schema_drift=d.schema_drift,
             observability=d.observability,
             quarantine_table=quarantine_table,
+            http=(self.source.http.merged(entity.http) if self.source.http else entity.http),
+            bulk=(self.source.bulk.merged(entity.bulk) if self.source.bulk else entity.bulk),
         )
 
     def resolved_entities(self) -> list[ResolvedEntity]:

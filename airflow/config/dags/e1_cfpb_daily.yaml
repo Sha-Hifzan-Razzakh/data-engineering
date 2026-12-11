@@ -1,0 +1,24 @@
+# Re-pulls the last 30 days of CFPB complaints (late company responses), MERGE on complaint_id.
+# The full-CSV first load runs once with `engine pipeline entity ... complaint --mode bulk`.
+dag_id: e1_cfpb_daily
+description: CFPB complaints, rolling 30-day window
+schedule: "0 6 * * *"
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 3
+pool: cfpb_api
+priority_weight: 5
+tags: [e1, p2, cfpb]
+tasks:
+  - task_id: load
+    callable: e1.p2.cfpb.load_complaints
+    params:
+      mode: api
+      interval_start: "{{ data_interval_start }}"
+      interval_end: "{{ data_interval_end }}"
+    short_circuit_on_return_code: [3]
+  - task_id: build_gold
+    depends_on: [load]
+    callable: e1.p2.cfpb.build_gold
+    params: {}
+publishes: [e1/silver/complaint]
