@@ -559,14 +559,24 @@ def merge_into_silver(spark: SparkSession, rows: DataFrame, target: Target) -> i
         f"AND t.trade_date IN ({date_list})"
     )
     table = target.delta(spark)
+    before = table_version(table)
     table.alias("t").merge(rows.alias("s"), cond).whenNotMatchedInsertAll().execute()
-    return last_inserted(table)
+    return inserted_since(table, before)
 
 
-def last_inserted(table: Any) -> int:
-    """Rows inserted by the table's latest MERGE, from the Delta history metrics."""
-    metrics = table.history(1).select("operationMetrics").collect()[0][0] or {}
-    return int(metrics.get("numTargetRowsInserted", 0))
+def table_version(table: Any) -> int:
+    return int(table.history(1).select("version").collect()[0][0])
+
+
+def inserted_since(table: Any, version_before: int) -> int:
+    """Rows inserted by the MERGE that followed ``version_before``.
+
+    A MERGE with nothing to insert writes no new version, so an unchanged version means 0.
+    """
+    row = table.history(1).select("version", "operationMetrics").collect()[0]
+    if int(row["version"]) == version_before:
+        return 0
+    return int((row["operationMetrics"] or {}).get("numTargetRowsInserted", 0))
 
 
 def set_table_properties(spark: SparkSession, table_ref: str) -> None:
@@ -580,13 +590,14 @@ def append_quarantine(spark: SparkSession, rows: DataFrame, target: Target) -> i
     if not target.exists(spark):
         target.create(rows)
     table = target.delta(spark)
+    before = table_version(table)
     (
         table.alias("t")
         .merge(rows.alias("s"), "t.quarantine_id = s.quarantine_id")
         .whenNotMatchedInsertAll()
         .execute()
     )
-    return last_inserted(table)
+    return inserted_since(table, before)
 
 
 def bronze_from_quarantine(open_rows: DataFrame) -> DataFrame:
