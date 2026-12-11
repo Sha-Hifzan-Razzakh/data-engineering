@@ -1,0 +1,43 @@
+# Epic 1 / P1: Berka's Czech codes and their English values in silver (ADR-005).
+# Loaded into silver.code_map by `engine silver`; each domain is replaced as a whole.
+# Blank codes are not listed: a column's `default` stands in for a blank source.
+domains:
+  trans_type:            # transaction.type, kept as type_code; translated for reference
+    PRIJEM: credit
+    VYDAJ: debit
+    VYBER: cash withdrawal
+  trans_direction:       # transaction.type -> direction (and the sign of signed_amount_czk)
+    PRIJEM: credit
+    VYDAJ: debit
+    VYBER: debit
+  operation:             # transaction.operation
+    VYBER KARTOU: card withdrawal
+    VKLAD: cash credit
+    PREVOD Z UCTU: collection from another bank
+    VYBER: cash withdrawal
+    PREVOD NA UCET: remittance to another bank
+  k_symbol:              # transaction.k_symbol
+    POJISTNE: insurance
+    SLUZBY: statement fee
+    UROK: interest credited
+    SANKC. UROK: penalty interest
+    SIPO: household payment
+    DUCHOD: pension
+    UVER: loan payment
+  frequency:             # account.frequency
+    POPLATEK MESICNE: monthly
+    POPLATEK TYDNE: weekly
+    POPLATEK PO OBRATU: after each transaction
+  disp_type:             # disposition.type
+    OWNER: owner
+    DISPONENT: authorised user
+  loan_status:           # loan.status
+    A: finished, paid
+    B: finished, not paid
+    C: running, on time
+    D: running, in debt
+  order_symbol:          # standing_order.k_symbol
+    POJISTNE: insurance
+    SIPO: household
+    LEASING: leasing
+    UVER: loan payment

@@ -52,6 +52,11 @@ rules:
     action: quarantine
     reason: FUTURE_DATE
 
+  # T06 stays a warning (E1-PR-08 decision). Full data: 47,716 of 1,056,320 rows (4.5%) have
+  # no matching prior balance. Berka does not record same-day order, and part of the dataset's
+  # balances do not chain, so a break is a property of the source, not a bad row. Quarantining
+  # would remove 4.5% of real transactions from silver. The count is logged per run as a
+  # ctl.step_log "rule:...T06" row and in the silver_merge summary, so a jump stays visible.
   - id: T06
     entity: transaction
     kind: cross_column

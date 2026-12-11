@@ -1,10 +1,11 @@
-"""Command-line entry point: ``engine db``, ``config``, ``extract``, ``validate``, ``reprocess``
-and ``replay``."""
+"""Command-line entry point: ``engine db``, ``config``, ``extract``, ``validate``, ``reprocess``,
+``silver``, ``reconcile-keys``, ``drift-check`` and ``replay``."""
 
 import typer
 
 from de_core.config.cli import app as config_app
 from de_core.load.cli import extract
+from de_core.silver.cli import drift_check, reconcile_keys, silver
 from de_core.state.cli import app as db_app
 from de_core.validate.cli import reprocess, validate
 
@@ -14,6 +15,9 @@ app.add_typer(config_app, name="config")
 app.command("extract")(extract)
 app.command("validate")(validate)
 app.command("reprocess")(reprocess)
+app.command("silver")(silver)
+app.command("reconcile-keys")(reconcile_keys)
+app.command("drift-check")(drift_check)
 
 try:  # epic code is optional: de_core runs without it
     from e1.replay.cli import app as replay_app
