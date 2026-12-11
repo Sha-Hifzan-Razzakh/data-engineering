@@ -41,8 +41,11 @@ jobs:
       - run: pip install -e ".[stream,dev]"
       - name: Type-check streaming helpers
         # confluent-kafka re-exports admin types implicitly, so allow that one strict check.
-        # streaming/spark needs pyspark and is type-checked in the cdc-to-silver job.
-        run: mypy --strict --implicit-reexport streaming --exclude streaming/spark
+        # streaming/spark needs pyspark and is type-checked in the cdc-to-silver job; so is the
+        # balance kill drill, which drives the Spark job (checked in price-and-stream-ops).
+        run: >-
+          mypy --strict --implicit-reexport streaming --exclude streaming/spark
+          --exclude 'streaming/ops/balance_drill\.py'
       - name: Build Kafka Connect image with Debezium
         run: $COMPOSE build connect
       - name: Start platform
