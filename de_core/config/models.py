@@ -232,6 +232,20 @@ class Source(_Model):
             raise ValueError("an http_json source needs http.base_url")
         return self
 
+    @property
+    def pg_connection(self) -> str:
+        """The connection string of a postgres source (validated as present for that type)."""
+        if self.connection is None:
+            raise ValueError(f"source type {self.type!r} has no connection")
+        return self.connection
+
+    @property
+    def pg_schema(self) -> str:
+        """The schema of a postgres source (validated as present for that type)."""
+        if self.schema_name is None:
+            raise ValueError(f"source type {self.type!r} has no schema")
+        return self.schema_name
+
 
 class Watermark(_Model):
     column: str

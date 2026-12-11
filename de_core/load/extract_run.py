@@ -180,10 +180,10 @@ def _extract(
     cfg = loaded.config
     pid = cfg.pipeline.id
     with SourceSnapshot(
-        source_dsn or cfg.source.connection, isolation=cfg.source.extraction.isolation
+        source_dsn or cfg.source.pg_connection, isolation=cfg.source.extraction.isolation
     ) as snap:
         assert snap.cutoff is not None and snap.snapshot_id is not None
-        discovered = set(discover_tables(snap.conn, cfg.source.schema_name, cfg.source.discovery))
+        discovered = set(discover_tables(snap.conn, cfg.source.pg_schema, cfg.source.discovery))
         missing = [
             e.entity.source_table for e in selected if e.entity.source_table not in discovered
         ]

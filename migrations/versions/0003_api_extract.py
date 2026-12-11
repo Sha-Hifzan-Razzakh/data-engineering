@@ -6,7 +6,7 @@ keeps every JSON path seen per source and entity, with its type and whether it i
 expected, new or missing.
 
 Revision ID: 0003
-Revises: 0001
+Revises: 0002
 Create Date: 2026-12-11
 """
 
@@ -15,9 +15,9 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0003"
-# PR-05 adds 0002 (src Berka tables) on a parallel branch; once both are merged, point this
-# at "0002" so the history stays linear.
-down_revision: str | None = "0001"
+# Linear chain 0001 -> 0002 (src Berka, PR-05) -> 0003 (this). Re-pointed from 0001 when the
+# P1 and P2 lines were integrated in E1-PR-15.
+down_revision: str | None = "0002"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

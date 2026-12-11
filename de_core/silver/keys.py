@@ -78,7 +78,7 @@ def _copy_keys(
     )
     select = sql.SQL("SELECT {} FROM {}").format(
         sql.SQL(", ").join(sql.Identifier(s) for s, _, _ in cols),
-        sql.Identifier(loaded.config.source.schema_name, ent.entity.source_table),
+        sql.Identifier(loaded.config.source.pg_schema, ent.entity.source_table),
     )
     if ent.entity.source_filter:
         select = sql.SQL("{} WHERE ({})").format(select, sql.SQL(ent.entity.source_filter))
@@ -121,7 +121,7 @@ def reconcile_keys(
     with (
         psycopg.connect(dsn, autocommit=True, application_name="de_core.keys") as tgt,
         psycopg.connect(
-            source_dsn or cfg.source.connection, autocommit=True, application_name="de_core.keys"
+            source_dsn or cfg.source.pg_connection, autocommit=True, application_name="de_core.keys"
         ) as src,
     ):
         row = tgt.execute(
