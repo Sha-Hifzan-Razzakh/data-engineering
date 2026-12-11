@@ -1,4 +1,4 @@
-"""Command-line entry point: ``engine db``, ``engine config``, ``engine tables``, ``engine run``."""
+"""Command-line entry point: ``engine db``, ``config``, ``tables``, ``run`` and ``match``."""
 
 import typer
 
@@ -11,6 +11,13 @@ app.add_typer(db_app, name="db")
 app.add_typer(config_app, name="config")
 app.add_typer(tables_app, name="tables")
 app.add_typer(run_app, name="run")
+
+try:  # epic commands are optional: de_core works without e1 or its match extra installed
+    from e1.p5.cli import app as match_app
+except ImportError:  # pragma: no cover - depends on installed extras
+    pass
+else:
+    app.add_typer(match_app, name="match")
 
 
 @app.callback()
