@@ -84,13 +84,13 @@ gold:
     kind: transaction_fact
     grain: [complaint_id]
     ddl: sql/e1/p2/gold/ddl/001_fact_complaint.sql
-    build: sql/e1/p2/gold/build/fact_complaint.sql
+    build: sql/e1/p2/gold/refresh/fact_complaint.sql
     depends_on: [silver.complaint]
   - table: gold.agg_complaint_month
     kind: aggregate
     grain: [counterparty_sk, product, month_start]
     ddl: sql/e1/p2/gold/ddl/002_agg_complaint_month.sql
-    build: sql/e1/p2/gold/build/agg_complaint_month.sql
+    build: sql/e1/p2/gold/refresh/agg_complaint_month.sql
     depends_on: [gold.fact_complaint]
 
 alerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}

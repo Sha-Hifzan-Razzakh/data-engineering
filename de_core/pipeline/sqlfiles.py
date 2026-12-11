@@ -1,7 +1,7 @@
 """Run versioned SQL files: idempotent DDL folders and parameterised build files.
 
 Gold tables of API pipelines are plain SQL: ``ddl/NNN_name.sql`` files (``CREATE TABLE IF NOT
-EXISTS``, ``CREATE OR REPLACE VIEW``) applied in name order, and ``build/name.sql`` files that
+EXISTS``, ``CREATE OR REPLACE VIEW``) applied in name order, and ``refresh/name.sql`` files that
 refresh a table from silver, taking named parameters such as ``%(since_run_id)s``. Inside these
 files a literal ``%`` must be written ``%%``.
 """
