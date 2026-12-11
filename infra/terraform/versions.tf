@@ -4,7 +4,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 4.0"
+      version = "~> 4.70" # rbac_authorization_enabled on azurerm_key_vault
     }
     azuread = {
       source  = "hashicorp/azuread"
