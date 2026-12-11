@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+*.env
+!.env.example
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Local data
+data/*
+!data/README.md
+*.parquet
+*.csv.gz
+
+# Spark / Airflow local artifacts
+spark-warehouse/
+metastore_db/
+derby.log
+airflow/logs/
+airflow/*.db
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
