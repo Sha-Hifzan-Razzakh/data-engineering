@@ -61,3 +61,35 @@ Samples every logical slot, records it in `ctl.replication_slot` and exits 2 whe
 critical. An idle slot (no connected consumer) is a warning. `max_slot_wal_keep_size` on the
 server is the hard backstop: Postgres invalidates a slot that passes it, which protects the disk
 but forces a new Debezium snapshot, so the guard should fire first.
+
+## CDC and the transactional outbox (E1-PR-26)
+
+Two Debezium connectors read the replayed core-banking system through the `e1bank_pub`
+publication, each with its own replication slot:
+
+| Connector | Reads | Writes | Format |
+| --- | --- | --- | --- |
+| `e1bank-src-cdc` | `src.transaction`, `src.account`, `src.loan` | `e1bank.src.<table>` | Avro change events (envelope `before`/`after`/`source`/`op`), registry subjects per topic |
+| `e1bank-outbox` | `src.outbox` | `e1bank.events.account` (event router, keyed by account id) | JSON payload, headers `id`, `eventType`, `eventVersion` |
+
+The replay writes `src.outbox` rows (AccountOpened, TransactionPosted, LoanStatusChanged) in
+the same transaction as the day's changes, so an event exists only if its change committed.
+The captured tables use `REPLICA IDENTITY FULL`; both connectors send heartbeats through
+`src.debezium_heartbeat` so their slots keep advancing.
+
+**Event contracts.** The three event payloads are Avro schemas in `streaming/schemas/`,
+registered with BACKWARD compatibility under topic-record-name subjects
+(`e1bank.events.account-e1bank.events.<EventType>`). On the wire the router emits the
+expanded JSON payload: Debezium infers a schema from each expanded payload, and three
+different shapes on one Avro subject would fail compatibility, so the contracts are enforced
+on both sides instead (the replay's payloads and every consumed event are validated against
+the registered schema in tests and in the CDC smoke test).
+
+```bash
+engine db upgrade                                  # or: python -m de_core.state.cli upgrade
+python -m streaming.register_schemas --verify-incompatible
+python -m streaming.register_connectors           # idempotent; waits for RUNNING
+replay init --data-dir data/berka && replay advance --days 1
+replay prune-outbox --older-than-days 7           # nightly; the router ignores deletes
+python -m streaming.cdc_smoke                     # end-to-end check used in CI
+```

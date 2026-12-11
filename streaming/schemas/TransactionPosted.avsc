@@ -1,0 +1,16 @@
+{
+  "type": "record",
+  "name": "TransactionPosted",
+  "namespace": "e1bank.events",
+  "doc": "A transaction was posted to an account (outbox event, version 1). Amounts in CZK as decimal text.",
+  "fields": [
+    {"name": "trans_id", "type": "int", "doc": "Berka transaction id"},
+    {"name": "account_id", "type": "int", "doc": "Account the transaction belongs to"},
+    {"name": "trans_date", "type": "string", "doc": "Transaction date, ISO date, shifted by 28 years"},
+    {"name": "type", "type": "string", "doc": "Czech type code as in src: PRIJEM, VYDAJ or VYBER"},
+    {"name": "k_symbol", "type": ["null", "string"], "default": null, "doc": "Czech purpose code as in src"},
+    {"name": "amount", "type": "string", "doc": "Amount in CZK, decimal text to avoid float rounding"},
+    {"name": "balance_after", "type": "string", "doc": "Account balance after the transaction, CZK decimal text"},
+    {"name": "replay_date", "type": "string", "doc": "Replay clock when the event was written, ISO date"}
+  ]
+}

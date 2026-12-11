@@ -1,0 +1,31 @@
+{
+  "name": "e1bank-src-cdc",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "tasks.max": "1",
+    "plugin.name": "pgoutput",
+    "database.hostname": "${E1BANK_DB_HOST:-postgres}",
+    "database.port": "${E1BANK_DB_PORT:-5432}",
+    "database.user": "${DEBEZIUM_USER:-debezium}",
+    "database.password": "${DEBEZIUM_PASSWORD:-debezium}",
+    "database.dbname": "${E1BANK_DB:-e1bank}",
+    "topic.prefix": "e1bank",
+    "schema.include.list": "src",
+    "table.include.list": "src.transaction,src.account,src.loan",
+    "publication.name": "e1bank_pub",
+    "publication.autocreate.mode": "disabled",
+    "slot.name": "e1bank_slot",
+    "snapshot.mode": "initial",
+    "decimal.handling.mode": "precise",
+    "time.precision.mode": "adaptive",
+    "tombstones.on.delete": "true",
+    "heartbeat.interval.ms": "10000",
+    "heartbeat.action.query": "INSERT INTO src.debezium_heartbeat (slot_name, beat_at) VALUES ('e1bank_slot', now()) ON CONFLICT (slot_name) DO UPDATE SET beat_at = EXCLUDED.beat_at",
+    "key.converter": "io.confluent.connect.avro.AvroConverter",
+    "key.converter.schema.registry.url": "${SCHEMA_REGISTRY_INTERNAL_URL:-http://schema-registry:8081}",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "${SCHEMA_REGISTRY_INTERNAL_URL:-http://schema-registry:8081}",
+    "topic.creation.default.replication.factor": "1",
+    "topic.creation.default.partitions": "1"
+  }
+}

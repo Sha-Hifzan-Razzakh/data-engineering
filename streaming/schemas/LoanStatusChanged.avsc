@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "LoanStatusChanged",
+  "namespace": "e1bank.events",
+  "doc": "A loan changed status, e.g. running to finished at maturity (outbox event, version 1).",
+  "fields": [
+    {"name": "loan_id", "type": "int", "doc": "Berka loan id"},
+    {"name": "account_id", "type": "int", "doc": "Account the loan belongs to"},
+    {"name": "old_status", "type": "string", "doc": "Status before: A, B, C or D"},
+    {"name": "new_status", "type": "string", "doc": "Status after: A, B, C or D"},
+    {"name": "replay_date", "type": "string", "doc": "Replay clock when the event was written, ISO date"}
+  ]
+}
