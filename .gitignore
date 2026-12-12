@@ -40,5 +40,5 @@ airflow/*.db
 Thumbs.db
 
 # Inspector (node)
-inspector/node_modules/
-inspector/dist/
+inspector/node_modules
+inspector/dist
