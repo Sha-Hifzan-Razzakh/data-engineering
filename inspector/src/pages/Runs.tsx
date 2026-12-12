@@ -7,10 +7,10 @@ import { api, downloadCsv, useLoad } from "../api";
 import { DataTable, type Column, type ServerPaging } from "../components/DataTable";
 import { fmtDuration, fmtInt, fmtTime, rcText, shortHash } from "../components/format";
 import { Badge, ErrorBox, Load, RcChip, StatusChip } from "../components/ui";
-import type { RunFilters, RunMode, RunRow, RunStatus } from "../types";
+import { KNOWN_MODES, type RunFilters, type RunRow, type RunStatus } from "../types";
 
 const STATUSES: RunStatus[] = ["succeeded", "failed", "skipped", "running"];
-const MODES: RunMode[] = ["incremental", "backfill", "rebuild"];
+const MODES = KNOWN_MODES;
 const PAGE_SIZE = 50;
 
 export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] {
@@ -23,9 +23,9 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
   }
   cols.push(
     {
-      key: "status", label: "Status", nowrap: true, render: (r) => (
+      key: "status", label: "Status", render: (r) => (
         <>
-          <StatusChip status={r.status} /> <span title={rcText(r.return_code)}><RcChip rc={r.return_code} /></span>
+          <span className="nowrap"><StatusChip status={r.status} /> <span title={rcText(r.return_code)}><RcChip rc={r.return_code} /></span></span>
           {r.status === "succeeded" && r.failed_step && <span className="cell-sub" title="params.failed_step from an earlier attempt">recovered from {r.failed_step}</span>}
           {r.status === "failed" && r.failed_step && <span className="cell-sub">at {r.failed_step}</span>}
         </>
@@ -34,7 +34,7 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
     {
       key: "mode", label: "Mode", nowrap: true, render: (r) => (
         <>
-          {r.mode}
+          {r.mode ?? <span className="muted" title="params.mode not set (a gold build or a bootstrap run)">–</span>}
           {(r.attempts ?? 0) > 1 || r.retries ? (
             <span className="cell-sub">
               {r.attempts != null && `${r.attempts} attempt${r.attempts === 1 ? "" : "s"}`}
@@ -44,14 +44,14 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
         </>
       ),
     },
-    { key: "rows", label: "Rows read → written", align: "right", render: (r) => <>{fmtInt(r.rows_read)} → {fmtInt(r.rows_written)}</> },
+    { key: "rows", label: "Read → written", align: "right", render: (r) => <>{fmtInt(r.rows_read)} → {fmtInt(r.rows_written)}</> },
     { key: "rows_quarantined", label: "Quarantined", align: "right", render: (r) => (r.rows_quarantined ? <span className="s-warn">{fmtInt(r.rows_quarantined)}</span> : fmtInt(r.rows_quarantined)) },
     { key: "breaches", label: "Breaches", align: "right", render: (r) => (r.breaches ? <span className="s-warn">{r.breaches}</span> : fmtInt(r.breaches)) },
     {
       key: "config", label: "Config", nowrap: true, render: (r) => (
         <>
           <code title={r.config_hash}>{shortHash(r.config_hash)}</code>
-          {r.config_changed && <> <Badge tone="warn" title="This run's config hash differs from the previous run of the pipeline">changed</Badge></>}
+          {r.config_changed && <span className="cell-sub"><Badge tone="warn" title="This run's config hash differs from the previous run of the pipeline">changed</Badge></span>}
         </>
       ),
     },
@@ -59,12 +59,12 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
   return cols;
 }
 
-export function RunsTable({ rows, server, empty }: { rows: RunRow[]; server?: ServerPaging; empty?: string }) {
+export function RunsTable({ rows, server, empty, pipeline }: { rows: RunRow[]; server?: ServerPaging; empty?: string; pipeline?: boolean }) {
   const navigate = useNavigate();
   return (
     <DataTable
       rows={rows}
-      columns={runColumns()}
+      columns={runColumns({ pipeline })}
       rowKey={(r) => r.run_id}
       onRowClick={(r) => navigate(`/runs/${r.run_id}`)}
       server={server}
@@ -78,7 +78,7 @@ function useFilters(): [RunFilters, (name: keyof RunFilters | "page", value: str
   const f: RunFilters = {
     pipeline_id: params.get("pipeline_id") || undefined,
     status: (params.get("status") as RunStatus) || undefined,
-    mode: (params.get("mode") as RunMode) || undefined,
+    mode: params.get("mode") || undefined,
     date_from: params.get("date_from") || undefined,
     date_to: params.get("date_to") || undefined,
     has_breach: params.get("has_breach") === "true" ? true : params.get("has_breach") === "false" ? false : undefined,
