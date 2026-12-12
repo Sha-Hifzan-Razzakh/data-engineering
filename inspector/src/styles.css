@@ -265,3 +265,5 @@ pre { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 
 }
 .clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .data-rows th, .data-rows td { padding: 5px 6px; }
+.data-rows th { white-space: normal; overflow-wrap: anywhere; min-width: 60px; }
+.cellclip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 90px; max-width: 240px; }
