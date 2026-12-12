@@ -10655,9 +10655,9 @@
    "status": "succeeded",
    "return_code": 2,
    "mode": "incremental",
-   "started_at": "2026-12-07T03:00:52+04:00",
-   "ended_at": "2026-12-07T03:00:54+04:00",
-   "duration_ms": 2153,
+   "started_at": "2026-12-07T03:00:54+04:00",
+   "ended_at": "2026-12-07T03:00:57+04:00",
+   "duration_ms": 2304,
    "attempts": null,
    "retries": null,
    "rows_read": 0,
@@ -10685,9 +10685,9 @@
     "return_code": 2,
     "rows": 0,
     "message": "api: 1 http calls",
-    "started_at": "2026-12-07T03:00:52.429+04:00",
-    "ended_at": "2026-12-07T03:00:54.497+04:00",
-    "duration_ms": 2068,
+    "started_at": "2026-12-07T03:00:55.042+04:00",
+    "ended_at": "2026-12-07T03:00:57.261+04:00",
+    "duration_ms": 2219,
     "attempt": 1
    }
   ],
@@ -10725,8 +10725,8 @@
    "status": "succeeded",
    "return_code": 0,
    "mode": "incremental",
-   "started_at": "2026-12-07T03:01:02+04:00",
-   "ended_at": "2026-12-07T03:01:04+04:00",
+   "started_at": "2026-12-07T03:01:04+04:00",
+   "ended_at": "2026-12-07T03:01:06+04:00",
    "duration_ms": 1904,
    "attempts": null,
    "retries": null,
@@ -10754,8 +10754,8 @@
     "return_code": 0,
     "rows": 42,
     "message": null,
-    "started_at": "2026-12-07T03:01:02.108+04:00",
-    "ended_at": "2026-12-07T03:01:03.979+04:00",
+    "started_at": "2026-12-07T03:01:04.872+04:00",
+    "ended_at": "2026-12-07T03:01:06.743+04:00",
     "duration_ms": 1870,
     "attempt": 1
    }
@@ -29239,8 +29239,8 @@
    "return_code": 4,
    "mode": "backfill",
    "started_at": "2026-12-12T08:32:50+04:00",
-   "ended_at": "2026-12-12T08:35:22+04:00",
-   "duration_ms": 152263,
+   "ended_at": "2026-12-12T08:40:05+04:00",
+   "duration_ms": 434560,
    "attempts": null,
    "retries": null,
    "rows_read": 0,
@@ -29270,8 +29270,8 @@
     "return_code": 4,
     "rows": null,
     "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)",
-    "started_at": "2026-12-12T08:35:22.689+04:00",
-    "ended_at": "2026-12-12T08:35:22.692+04:00",
+    "started_at": "2026-12-12T08:40:04.987+04:00",
+    "ended_at": "2026-12-12T08:40:04.990+04:00",
     "duration_ms": 3,
     "attempt": 1
    }
@@ -29422,8 +29422,8 @@
    "duration_ms": 433906,
    "attempts": null,
    "retries": null,
-   "rows_read": 7131,
-   "rows_written": 46,
+   "rows_read": 8279,
+   "rows_written": 42,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -29447,8 +29447,8 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 7131,
-    "message": "api: 13 http calls",
+    "rows": 8279,
+    "message": "api: 14 http calls",
     "started_at": "2026-12-12T08:40:00.208+04:00",
     "ended_at": "2026-12-12T08:44:29.230+04:00",
     "duration_ms": 269022,
@@ -29460,29 +29460,29 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 46,
-    "message": "staged 7128, quarantined 0, duplicates 3",
+    "rows": 42,
+    "message": "staged 8272, quarantined 0, duplicates 7",
     "started_at": "2026-12-12T08:44:29.234+04:00",
-    "ended_at": "2026-12-12T08:44:31.694+04:00",
-    "duration_ms": 2460,
+    "ended_at": "2026-12-12T08:44:31.744+04:00",
+    "duration_ms": 2510,
     "attempt": 1
    }
   ],
   "entities": [
    {
     "entity": "complaint",
-    "bronze_rows": 7131,
+    "bronze_rows": 8279,
     "quarantined": 0,
     "reconciliation": [
      {
       "layer": "api",
-      "row_count": 7131,
+      "row_count": 8279,
       "amount_total": null,
       "matches_source": null
      },
      {
       "layer": "bronze",
-      "row_count": 7131,
+      "row_count": 8279,
       "amount_total": null,
       "matches_source": true
      },
@@ -29494,7 +29494,7 @@
      },
      {
       "layer": "silver",
-      "row_count": 7128,
+      "row_count": 8272,
       "amount_total": null,
       "matches_source": true
      }
@@ -29549,8 +29549,8 @@
     "rows": 0,
     "message": "api: 4 http calls",
     "started_at": "2026-12-12T08:40:14.097+04:00",
-    "ended_at": "2026-12-12T08:40:19.092+04:00",
-    "duration_ms": 4994,
+    "ended_at": "2026-12-12T08:40:21.159+04:00",
+    "duration_ms": 7062,
     "attempt": 1
    }
   ],
@@ -29695,7 +29695,7 @@
    "attempts": null,
    "retries": null,
    "rows_read": 0,
-   "rows_written": 272,
+   "rows_written": 268,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -29716,11 +29716,11 @@
     "entity": "gold.fact_complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 46,
+    "rows": 42,
     "message": null,
     "started_at": "2026-12-12T08:47:18.058+04:00",
-    "ended_at": "2026-12-12T08:47:20.631+04:00",
-    "duration_ms": 2572,
+    "ended_at": "2026-12-12T08:47:20.628+04:00",
+    "duration_ms": 2570,
     "attempt": 1
    },
    {
@@ -29731,8 +29731,8 @@
     "return_code": 0,
     "rows": 226,
     "message": null,
-    "started_at": "2026-12-12T08:47:20.635+04:00",
-    "ended_at": "2026-12-12T08:47:22.475+04:00",
+    "started_at": "2026-12-12T08:47:20.632+04:00",
+    "ended_at": "2026-12-12T08:47:22.473+04:00",
     "duration_ms": 1840,
     "attempt": 1
    }
@@ -30413,8 +30413,8 @@
    "return_code": 4,
    "mode": "backfill",
    "started_at": "2026-12-12T08:59:24+04:00",
-   "ended_at": "2026-12-12T09:01:39+04:00",
-   "duration_ms": 134563,
+   "ended_at": "2026-12-12T09:08:37+04:00",
+   "duration_ms": 553362,
    "attempts": null,
    "retries": null,
    "rows_read": 0,
@@ -30444,8 +30444,8 @@
     "return_code": 4,
     "rows": null,
     "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)",
-    "started_at": "2026-12-12T09:01:39.026+04:00",
-    "ended_at": "2026-12-12T09:01:39.029+04:00",
+    "started_at": "2026-12-12T09:08:37.825+04:00",
+    "ended_at": "2026-12-12T09:08:37.828+04:00",
     "duration_ms": 3,
     "attempt": 1
    }
@@ -30478,8 +30478,8 @@
    "duration_ms": 427991,
    "attempts": null,
    "retries": null,
-   "rows_read": 8286,
-   "rows_written": 49,
+   "rows_read": 7852,
+   "rows_written": 203,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -30503,8 +30503,8 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 8286,
-    "message": "api: 14 http calls",
+    "rows": 7852,
+    "message": "api: 13 http calls",
     "started_at": "2026-12-12T09:00:10.688+04:00",
     "ended_at": "2026-12-12T09:04:36.042+04:00",
     "duration_ms": 265354,
@@ -30516,29 +30516,29 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 49,
-    "message": "staged 8267, quarantined 0, duplicates 19",
+    "rows": 203,
+    "message": "staged 7827, quarantined 0, duplicates 25",
     "started_at": "2026-12-12T09:04:36.046+04:00",
-    "ended_at": "2026-12-12T09:04:39.253+04:00",
-    "duration_ms": 3206,
+    "ended_at": "2026-12-12T09:04:37.906+04:00",
+    "duration_ms": 1859,
     "attempt": 1
    }
   ],
   "entities": [
    {
     "entity": "complaint",
-    "bronze_rows": 8286,
+    "bronze_rows": 7852,
     "quarantined": 0,
     "reconciliation": [
      {
       "layer": "api",
-      "row_count": 8286,
+      "row_count": 7852,
       "amount_total": null,
       "matches_source": null
      },
      {
       "layer": "bronze",
-      "row_count": 8286,
+      "row_count": 7852,
       "amount_total": null,
       "matches_source": true
      },
@@ -30550,7 +30550,7 @@
      },
      {
       "layer": "silver",
-      "row_count": 8267,
+      "row_count": 7827,
       "amount_total": null,
       "matches_source": true
      }
@@ -30578,7 +30578,7 @@
    "attempts": null,
    "retries": null,
    "rows_read": 0,
-   "rows_written": 246,
+   "rows_written": 400,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -30599,11 +30599,11 @@
     "entity": "gold.fact_complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 49,
+    "rows": 203,
     "message": null,
     "started_at": "2026-12-12T09:07:22.623+04:00",
-    "ended_at": "2026-12-12T09:07:24.917+04:00",
-    "duration_ms": 2293,
+    "ended_at": "2026-12-12T09:07:25.009+04:00",
+    "duration_ms": 2386,
     "attempt": 1
    },
    {
@@ -30614,8 +30614,8 @@
     "return_code": 0,
     "rows": 197,
     "message": null,
-    "started_at": "2026-12-12T09:07:24.921+04:00",
-    "ended_at": "2026-12-12T09:07:26.997+04:00",
+    "started_at": "2026-12-12T09:07:25.013+04:00",
+    "ended_at": "2026-12-12T09:07:27.090+04:00",
     "duration_ms": 2076,
     "attempt": 1
    }
@@ -30695,8 +30695,8 @@
    "duration_ms": 487382,
    "attempts": null,
    "retries": null,
-   "rows_read": 7373,
-   "rows_written": 234,
+   "rows_read": 8124,
+   "rows_written": 50,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -30720,8 +30720,8 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 7373,
-    "message": "api: 13 http calls",
+    "rows": 8124,
+    "message": "api: 14 http calls",
     "started_at": "2026-12-12T09:08:46.935+04:00",
     "ended_at": "2026-12-12T09:13:49.112+04:00",
     "duration_ms": 302177,
@@ -30733,29 +30733,29 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 234,
-    "message": "staged 7358, quarantined 0, duplicates 15",
+    "rows": 50,
+    "message": "staged 8087, quarantined 0, duplicates 37",
     "started_at": "2026-12-12T09:13:49.116+04:00",
-    "ended_at": "2026-12-12T09:13:50.904+04:00",
-    "duration_ms": 1788,
+    "ended_at": "2026-12-12T09:13:52.375+04:00",
+    "duration_ms": 3259,
     "attempt": 1
    }
   ],
   "entities": [
    {
     "entity": "complaint",
-    "bronze_rows": 7373,
+    "bronze_rows": 8124,
     "quarantined": 0,
     "reconciliation": [
      {
       "layer": "api",
-      "row_count": 7373,
+      "row_count": 8124,
       "amount_total": null,
       "matches_source": null
      },
      {
       "layer": "bronze",
-      "row_count": 7373,
+      "row_count": 8124,
       "amount_total": null,
       "matches_source": true
      },
@@ -30767,7 +30767,7 @@
      },
      {
       "layer": "silver",
-      "row_count": 7358,
+      "row_count": 8087,
       "amount_total": null,
       "matches_source": true
      }
@@ -30794,8 +30794,8 @@
    "duration_ms": 514004,
    "attempts": null,
    "retries": null,
-   "rows_read": 7387,
-   "rows_written": 74,
+   "rows_read": 8170,
+   "rows_written": 46,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -30819,8 +30819,8 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 7387,
-    "message": "api: 13 http calls",
+    "rows": 8170,
+    "message": "api: 14 http calls",
     "started_at": "2026-12-12T09:08:57.866+04:00",
     "ended_at": "2026-12-12T09:14:16.549+04:00",
     "duration_ms": 318682,
@@ -30832,29 +30832,29 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 74,
-    "message": "staged 7380, quarantined 0, duplicates 7",
+    "rows": 46,
+    "message": "staged 8152, quarantined 0, duplicates 18",
     "started_at": "2026-12-12T09:14:16.553+04:00",
-    "ended_at": "2026-12-12T09:14:19.239+04:00",
-    "duration_ms": 2685,
+    "ended_at": "2026-12-12T09:14:19.740+04:00",
+    "duration_ms": 3187,
     "attempt": 1
    }
   ],
   "entities": [
    {
     "entity": "complaint",
-    "bronze_rows": 7387,
+    "bronze_rows": 8170,
     "quarantined": 0,
     "reconciliation": [
      {
       "layer": "api",
-      "row_count": 7387,
+      "row_count": 8170,
       "amount_total": null,
       "matches_source": null
      },
      {
       "layer": "bronze",
-      "row_count": 7387,
+      "row_count": 8170,
       "amount_total": null,
       "matches_source": true
      },
@@ -30866,7 +30866,7 @@
      },
      {
       "layer": "silver",
-      "row_count": 7380,
+      "row_count": 8152,
       "amount_total": null,
       "matches_source": true
      }
@@ -30893,8 +30893,8 @@
    "duration_ms": 480777,
    "attempts": null,
    "retries": null,
-   "rows_read": 8159,
-   "rows_written": 229,
+   "rows_read": 7257,
+   "rows_written": 190,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -30918,8 +30918,8 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 8159,
-    "message": "api: 14 http calls",
+    "rows": 7257,
+    "message": "api: 13 http calls",
     "started_at": "2026-12-12T09:09:25.587+04:00",
     "ended_at": "2026-12-12T09:14:23.668+04:00",
     "duration_ms": 298081,
@@ -30931,29 +30931,29 @@
     "entity": "complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 229,
-    "message": "staged 8139, quarantined 0, duplicates 20",
+    "rows": 190,
+    "message": "staged 7231, quarantined 0, duplicates 26",
     "started_at": "2026-12-12T09:14:23.672+04:00",
-    "ended_at": "2026-12-12T09:14:25.558+04:00",
-    "duration_ms": 1885,
+    "ended_at": "2026-12-12T09:14:26.588+04:00",
+    "duration_ms": 2915,
     "attempt": 1
    }
   ],
   "entities": [
    {
     "entity": "complaint",
-    "bronze_rows": 8159,
+    "bronze_rows": 7257,
     "quarantined": 0,
     "reconciliation": [
      {
       "layer": "api",
-      "row_count": 8159,
+      "row_count": 7257,
       "amount_total": null,
       "matches_source": null
      },
      {
       "layer": "bronze",
-      "row_count": 8159,
+      "row_count": 7257,
       "amount_total": null,
       "matches_source": true
      },
@@ -30965,7 +30965,7 @@
      },
      {
       "layer": "silver",
-      "row_count": 8139,
+      "row_count": 7231,
       "amount_total": null,
       "matches_source": true
      }
@@ -30993,7 +30993,7 @@
    "attempts": null,
    "retries": null,
    "rows_read": 0,
-   "rows_written": 515,
+   "rows_written": 331,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -31014,11 +31014,11 @@
     "entity": "gold.fact_complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 234,
+    "rows": 50,
     "message": null,
     "started_at": "2026-12-12T09:16:58.261+04:00",
-    "ended_at": "2026-12-12T09:17:00.440+04:00",
-    "duration_ms": 2178,
+    "ended_at": "2026-12-12T09:17:00.329+04:00",
+    "duration_ms": 2067,
     "attempt": 1
    },
    {
@@ -31029,8 +31029,8 @@
     "return_code": 0,
     "rows": 281,
     "message": null,
-    "started_at": "2026-12-12T09:17:00.444+04:00",
-    "ended_at": "2026-12-12T09:17:02.095+04:00",
+    "started_at": "2026-12-12T09:17:00.333+04:00",
+    "ended_at": "2026-12-12T09:17:01.985+04:00",
     "duration_ms": 1651,
     "attempt": 1
    }
@@ -31052,7 +31052,7 @@
    "attempts": null,
    "retries": null,
    "rows_read": 0,
-   "rows_written": 567,
+   "rows_written": 528,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -31073,11 +31073,11 @@
     "entity": "gold.fact_complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 229,
+    "rows": 190,
     "message": null,
     "started_at": "2026-12-12T09:17:30.308+04:00",
-    "ended_at": "2026-12-12T09:17:31.362+04:00",
-    "duration_ms": 1054,
+    "ended_at": "2026-12-12T09:17:31.338+04:00",
+    "duration_ms": 1030,
     "attempt": 1
    },
    {
@@ -31088,8 +31088,8 @@
     "return_code": 0,
     "rows": 338,
     "message": null,
-    "started_at": "2026-12-12T09:17:31.366+04:00",
-    "ended_at": "2026-12-12T09:17:33.642+04:00",
+    "started_at": "2026-12-12T09:17:31.342+04:00",
+    "ended_at": "2026-12-12T09:17:33.619+04:00",
     "duration_ms": 2276,
     "attempt": 1
    }
@@ -31111,7 +31111,7 @@
    "attempts": null,
    "retries": null,
    "rows_read": 0,
-   "rows_written": 286,
+   "rows_written": 258,
    "rows_quarantined": 0,
    "breaches": 0,
    "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
@@ -31132,11 +31132,11 @@
     "entity": "gold.fact_complaint",
     "status": "succeeded",
     "return_code": 0,
-    "rows": 74,
+    "rows": 46,
     "message": null,
     "started_at": "2026-12-12T09:17:35.815+04:00",
-    "ended_at": "2026-12-12T09:17:36.270+04:00",
-    "duration_ms": 455,
+    "ended_at": "2026-12-12T09:17:36.253+04:00",
+    "duration_ms": 438,
     "attempt": 1
    },
    {
@@ -31147,8 +31147,8 @@
     "return_code": 0,
     "rows": 212,
     "message": null,
-    "started_at": "2026-12-12T09:17:36.274+04:00",
-    "ended_at": "2026-12-12T09:17:38.859+04:00",
+    "started_at": "2026-12-12T09:17:36.257+04:00",
+    "ended_at": "2026-12-12T09:17:38.842+04:00",
     "duration_ms": 2585,
     "attempt": 1
    }

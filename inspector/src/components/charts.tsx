@@ -429,7 +429,7 @@ export function IntervalGrid({ cells, picked, onPick }: {
         <button
           key={c.key}
           className={`icell ${c.status} ${picked === c.key ? "on" : ""}`}
-          style={c.status === "pending" ? undefined : { background: statusColor(c.status), opacity: c.status === "no_new_data" ? 0.6 : 1 }}
+          style={c.status === "pending" ? undefined : { background: statusColor(c.status) }}
           title={c.title}
           onClick={() => onPick?.(c.key)}
         >
