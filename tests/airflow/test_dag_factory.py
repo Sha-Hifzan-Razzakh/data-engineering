@@ -106,6 +106,21 @@ def test_gold_dag_scheduled_on_the_two_assets(dags: dict[str, Any]) -> None:
     assert uris == {"e1/silver/berka", "e1/silver/fx_rate_daily"}
 
 
+def test_gold_dag_uses_the_real_callables(dags: dict[str, Any]) -> None:
+    gold = dags["e1_gold_daily"]
+    dotted = {
+        t.task_id: t.op_kwargs["dotted"]
+        for t in gold.tasks
+        if "dotted" in (getattr(t, "op_kwargs", None) or {})
+    }
+    assert dotted["gold.build_dimensions"] == "e1.p2.gold.build_dimensions"
+    assert dotted["gold.build_facts"] == "e1.p2.gold.build_facts"
+    assert dotted["reconcile"] == "e1.p2.gold.reconcile"
+    assert not any("placeholders" in d for d in dotted.values())
+    facts = gold.get_task("gold.build_facts")
+    assert {t.task_id for t in facts.upstream_list} == {"gold.build_dimensions"}
+
+
 def test_cron_dags_use_data_interval_timetable(dags: dict[str, Any]) -> None:
     assert type(dags["e1_cfpb_daily"].timetable).__name__ == "CronDataIntervalTimetable"
 
