@@ -52,8 +52,10 @@ PIPELINE_DAGS = {
 P1, CFPB, DLD, FDIC = SPECS
 
 
-def iso(t: datetime | None) -> str | None:
-    return None if t is None else t.astimezone(DXB).isoformat(timespec="seconds")
+def iso(t: datetime | None, precise: bool = False) -> str | None:
+    if t is None:
+        return None
+    return t.astimezone(DXB).isoformat(timespec="milliseconds" if precise else "seconds")
 
 
 def at(d: date, hh: int, mm: int, ss: int = 0) -> datetime:
@@ -456,8 +458,8 @@ class Clock:
                 "return_code": rc,
                 "rows": rows,
                 "message": message,
-                "started_at": iso(s),
-                "ended_at": iso(e),
+                "started_at": iso(s, precise=True),
+                "ended_at": iso(e, precise=True),
                 "duration_ms": int(dur_ms),
                 "_s": s,
                 "_e": e,
@@ -865,7 +867,7 @@ def p1_run(r: dict[str, Any]) -> None:
             p1_state["bronze"][ent] += n
             avg = {"transaction": 5_812.4, "loan": 151_204.0, "standing_order": 3_280.5}.get(ent)
             amount_src = round(n * avg * rng.uniform(0.95, 1.05), 2) if avg and n else None
-            amount_q = round(qn * avg * 0.8, 2) if avg and qn else 0.0
+            amount_q = round(amount_src * qn / n, 2) if amount_src is not None and qn else 0.0
             recon = [
                 {"layer": "src", "row_count": n, "amount_total": _money(amount_src)},
                 {
@@ -1146,8 +1148,8 @@ def p2_load(r: dict[str, Any]) -> None:
                 "return_code": 4,
                 "rows": None,
                 "message": err,
-                "started_at": iso(clock.t),
-                "ended_at": iso(clock.t + timedelta(milliseconds=3)),
+                "started_at": iso(clock.t, precise=True),
+                "ended_at": iso(clock.t + timedelta(milliseconds=3), precise=True),
                 "duration_ms": 3,
                 "_s": clock.t,
                 "_e": clock.t,

@@ -30,7 +30,9 @@ export function RowsTable({ page, onPage, urlKey, maxDefault = 9 }: {
   let business = 0;
   const columns: Column<Record<string, unknown>>[] = page.columns.map((c) => {
     const engine = ENGINE_COLS.has(c.name);
-    const optional = engine || (!["quarantine_id", "rule_id", "reason", "status", "run_id"].includes(c.name) && ++business > maxDefault);
+    // PII columns always start visible (so the masking shows); other business columns after `maxDefault` start hidden
+    const keep = c.pii || ["quarantine_id", "rule_id", "reason", "status", "run_id"].includes(c.name);
+    const optional = engine || (!keep && ++business > maxDefault);
     return {
       key: c.name,
       label: c.name,

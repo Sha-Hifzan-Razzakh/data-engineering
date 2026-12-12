@@ -197,20 +197,58 @@ export interface WaterfallBar {
   group?: string; // a heading row is drawn when the group changes (run attempts)
 }
 
+/** Time axis with long idle gaps (a resumed run waits minutes between attempts) cut out and marked. */
+function timeScale(bars: WaterfallBar[]) {
+  const spans = bars.map((b) => [b.start, Math.max(b.end, b.start)] as [number, number]).sort((x, y) => x[0] - y[0]);
+  const t0 = spans[0][0];
+  const t1 = Math.max(...spans.map((x) => x[1]), t0 + 1);
+  const total = t1 - t0;
+  const minGap = Math.max(20_000, total * 0.1);
+  const busy: [number, number][] = [];
+  for (const [s, e] of spans) {
+    const last = busy[busy.length - 1];
+    if (last && s - last[1] <= minGap) last[1] = Math.max(last[1], e);
+    else busy.push([s, e]);
+  }
+  const gapW = 0.05;
+  const gaps = busy.length - 1;
+  const busyTotal = busy.reduce((n, [s, e]) => n + (e - s), 0) || 1;
+  const width = 1 - gaps * gapW;
+  const segs: { t0: number; t1: number; p0: number; p1: number; gap: boolean }[] = [];
+  let p = 0;
+  busy.forEach(([s, e], i) => {
+    if (i > 0) {
+      const prev = busy[i - 1][1];
+      segs.push({ t0: prev, t1: s, p0: p, p1: p + gapW, gap: true });
+      p += gapW;
+    }
+    const w = ((e - s) / busyTotal) * width;
+    segs.push({ t0: s, t1: e, p0: p, p1: p + w, gap: false });
+    p += w;
+  });
+  const pos = (t: number) => {
+    const seg = segs.find((g) => t <= g.t1) ?? segs[segs.length - 1];
+    const f = seg.t1 > seg.t0 ? (Math.min(Math.max(t, seg.t0), seg.t1) - seg.t0) / (seg.t1 - seg.t0) : 0;
+    return (seg.p0 + f * (seg.p1 - seg.p0)) * 100;
+  };
+  return { t0, t1, pos, segs };
+}
+
 export function Waterfall({ bars, onPick, picked }: { bars: WaterfallBar[]; onPick?: (key: string) => void; picked?: string | null }) {
   if (!bars.length) return null;
-  const t0 = Math.min(...bars.map((b) => b.start));
-  const t1 = Math.max(...bars.map((b) => b.end), t0 + 1);
-  const span = t1 - t0;
-  const pos = (t: number) => ((t - t0) / span) * 100;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ f, text: f === 0 ? "start" : `+${fmtDuration(span * f)}` }));
+  const { t0, t1, pos, segs } = timeScale(bars);
+  const ticks: { at: number; text: string; gap?: boolean }[] = [{ at: 0, text: "start" }];
+  for (const g of segs.filter((x) => x.gap)) {
+    ticks.push({ at: ((g.p0 + g.p1) / 2) * 100, text: `⋯ ${fmtDuration(g.t1 - g.t0)} idle ⋯`, gap: true });
+  }
+  ticks.push({ at: 100, text: `+${fmtDuration(t1 - t0)}` });
   let lastGroup: string | undefined;
   return (
     <div className="wf" role="table" aria-label="Steps by time">
       <div className="muted" style={{ fontSize: 11 }}>step · entity</div>
       <div className="wf-axis" aria-hidden>
         {ticks.map((t) => (
-          <span key={t.f} style={{ left: `${t.f * 100}%`, transform: t.f === 0 ? "none" : t.f === 1 ? "translateX(-100%)" : undefined }}>{t.text}</span>
+          <span key={t.at} style={{ left: `${t.at}%`, transform: t.at === 0 ? "none" : t.at === 100 ? "translateX(-100%)" : undefined, fontStyle: t.gap ? "italic" : undefined }}>{t.text}</span>
         ))}
       </div>
       <div className="muted" style={{ fontSize: 11, textAlign: "right" }}>took</div>
@@ -218,6 +256,7 @@ export function Waterfall({ bars, onPick, picked }: { bars: WaterfallBar[]; onPi
         const head = b.group && b.group !== lastGroup ? b.group : null;
         lastGroup = b.group;
         const failed = b.status === "failed";
+        const left = pos(b.start);
         return (
           <div key={b.key} style={{ display: "contents" }}>
             {head && <div className="wf-attempt">{head}</div>}
@@ -228,11 +267,14 @@ export function Waterfall({ bars, onPick, picked }: { bars: WaterfallBar[]; onPi
                 {b.label}
               </div>
               <div className="wf-track">
+                {segs.filter((g) => g.gap).map((g) => (
+                  <span key={g.t0} className="wf-gap" style={{ left: `${g.p0 * 100}%`, width: `${(g.p1 - g.p0) * 100}%` }} />
+                ))}
                 <span
                   className="wf-bar"
                   style={{
-                    left: `${pos(b.start)}%`,
-                    width: `calc(${Math.max(0, pos(b.end) - pos(b.start))}% + 0px)`,
+                    left: `${left}%`,
+                    width: `${Math.max(0, pos(b.end) - left)}%`,
                     background: statusColor(b.status),
                     outline: picked === b.key ? "2px solid var(--text)" : undefined,
                   }}
