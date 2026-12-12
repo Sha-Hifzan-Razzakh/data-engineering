@@ -35,10 +35,10 @@ export function fmtMoney(v: string | number | null | undefined): string {
 export function fmtDuration(ms: number | null | undefined): string {
   if (ms == null) return DASH;
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)} s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m} m ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(ms < 9_950 ? 1 : 0)} s`;
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  if (m < 60) return `${m} m ${String(total % 60).padStart(2, "0")} s`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} m`;
 }
 
@@ -127,4 +127,27 @@ export function metricText(metric: string): string {
     p95: "p95",
   };
   return col ? `${words[kind] ?? kind} · ${col}` : words[kind] ?? kind;
+}
+
+/** step_log messages: the engine writes JSON summaries for validate / silver_merge / rule rows; say them in words. */
+export function stepMessage(msg: string | null | undefined): string {
+  if (!msg) return DASH;
+  if (!msg.startsWith("{")) return msg;
+  try {
+    const m = JSON.parse(msg) as Record<string, unknown>;
+    const n = (k: string) => (typeof m[k] === "number" ? (m[k] as number).toLocaleString("en-US") : String(m[k] ?? DASH));
+    if ("quarantine_share" in m && "threshold" in m) {
+      const share = Number(m.quarantine_share) * 100;
+      const thr = Number(m.threshold) * 100;
+      const over = share > thr;
+      return `${n("quarantined")} of ${n("rows_in")} rows quarantined (${share.toFixed(share < 1 ? 2 : 0)}%${over ? `, above the ${thr}% threshold` : ""}); ${n("rows_out")} passed, ${n("fixed")} fixed`;
+    }
+    if ("inserted" in m && "staged" in m) {
+      return `staged ${n("staged")}: inserted ${n("inserted")}, updated ${n("updated")}, unchanged ${n("unchanged")}${m.reconciled === false ? " · not reconciled" : ""}`;
+    }
+    if ("action" in m && "reason" in m) return `${m.reason} → ${m.action}`;
+    return Object.entries(m).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ");
+  } catch {
+    return msg;
+  }
 }

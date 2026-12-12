@@ -378,6 +378,7 @@ for i, d in enumerate(days(BACKFILL3_FROM, BACKFILL3_TO)):
                 s + timedelta(minutes=load_min, seconds=4),
                 kind="api_gold",
                 day=d,
+                mode="backfill",
                 dur_min=gold_min,
                 interval=True,
             )
