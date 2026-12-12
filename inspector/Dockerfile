@@ -1,0 +1,29 @@
+# Pipeline Inspector image: the React app built with Node, served by the read-only FastAPI app.
+# Build context is the repo root (see docker-compose.inspector.yml).
+
+# 1. Build the app (inspector/dist).
+FROM node:22-slim AS app
+WORKDIR /src/inspector
+COPY inspector/package.json inspector/package-lock.json ./
+RUN npm ci
+COPY inspector/ ./
+RUN npm run build
+
+# 2. The API, the engine package it reads with, and the files it shows (pipeline YAMLs, DAG specs).
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 INSPECT_REPO_ROOT=/opt/repo
+WORKDIR /opt/repo
+COPY pyproject.toml README.md ./
+COPY de_core ./de_core
+COPY e1 ./e1
+RUN pip install --no-cache-dir ".[api]"
+COPY specs ./specs
+COPY airflow/config/dags ./airflow/config/dags
+COPY --from=app /src/inspector/dist ./inspector/dist
+
+RUN useradd --create-home --uid 10001 inspector
+USER inspector
+EXPOSE 8090
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"
+CMD ["de-inspect", "serve", "--host", "0.0.0.0", "--port", "8090"]
