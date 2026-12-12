@@ -47,7 +47,7 @@ export default function Pipelines() {
                       <Link to={`/pipelines/${p.pipeline_id}`} onClick={(e) => e.stopPropagation()}><code>{p.pipeline_id}</code></Link>
                       {!p.enabled && <> <StatusChip status="skipped" label="disabled" /></>}
                       <span className="cell-sub">{p.description}</span>
-                      <span className="cell-sub">{p.entities} {p.entities === 1 ? "entity" : "entities"} · {p.owner} · {p.tags.join(", ")}</span>
+                      <span className="cell-sub">{p.entities} {p.entities === 1 ? "entity" : "entities"} · {p.owner}{p.tags?.length ? ` · ${p.tags.join(", ")}` : ""}</span>
                     </>
                   ),
                 },
@@ -75,7 +75,7 @@ export default function Pipelines() {
                   ),
                 },
                 {
-                  key: "attention", label: "Attention", title: "open quarantine rows, stale entities", align: "right", sort: (p) => p.open_quarantine + p.stale_entities, render: (p) => (
+                  key: "attention", label: "Attention", title: "open quarantine rows, stale entities", align: "right", sort: (p) => (p.open_quarantine ?? 0) + p.stale_entities, render: (p) => (
                     <>
                       {p.open_quarantine ? <Link className="s-warn" to={`/quarantine?pipeline_id=${p.pipeline_id}`} onClick={(e) => e.stopPropagation()}>{fmtInt(p.open_quarantine)} open</Link> : <span className="muted">0 open</span>}
                       <span className="cell-sub">{p.stale_entities ? <span className="s-warn">{p.stale_entities} stale</span> : "0 stale"}</span>
