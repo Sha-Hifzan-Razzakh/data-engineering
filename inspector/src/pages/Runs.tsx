@@ -7,10 +7,10 @@ import { api, downloadCsv, useLoad } from "../api";
 import { DataTable, type Column, type ServerPaging } from "../components/DataTable";
 import { fmtDuration, fmtInt, fmtTime, rcText, shortHash } from "../components/format";
 import { Badge, ErrorBox, Load, RcChip, StatusChip } from "../components/ui";
-import type { RunFilters, RunMode, RunRow, RunStatus } from "../types";
+import { KNOWN_MODES, type RunFilters, type RunRow, type RunStatus } from "../types";
 
 const STATUSES: RunStatus[] = ["succeeded", "failed", "skipped", "running"];
-const MODES: RunMode[] = ["incremental", "backfill", "rebuild"];
+const MODES = KNOWN_MODES;
 const PAGE_SIZE = 50;
 
 export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] {
@@ -34,7 +34,7 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
     {
       key: "mode", label: "Mode", nowrap: true, render: (r) => (
         <>
-          {r.mode}
+          {r.mode ?? <span className="muted" title="params.mode not set (a gold build or a bootstrap run)">–</span>}
           {(r.attempts ?? 0) > 1 || r.retries ? (
             <span className="cell-sub">
               {r.attempts != null && `${r.attempts} attempt${r.attempts === 1 ? "" : "s"}`}
@@ -78,7 +78,7 @@ function useFilters(): [RunFilters, (name: keyof RunFilters | "page", value: str
   const f: RunFilters = {
     pipeline_id: params.get("pipeline_id") || undefined,
     status: (params.get("status") as RunStatus) || undefined,
-    mode: (params.get("mode") as RunMode) || undefined,
+    mode: params.get("mode") || undefined,
     date_from: params.get("date_from") || undefined,
     date_to: params.get("date_to") || undefined,
     has_breach: params.get("has_breach") === "true" ? true : params.get("has_breach") === "false" ? false : undefined,

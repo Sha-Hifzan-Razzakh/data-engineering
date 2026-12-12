@@ -185,6 +185,7 @@ function Body({ d, pid }: { d: EntityDetail; pid: string }) {
             { key: "open", label: "Open", align: "right", render: (r) => (r.open ? <Link className="s-warn" to={`/quarantine?pipeline_id=${pid}&entity=${e.entity}&rule_id=${encodeURIComponent(r.rule_id)}`}>{fmtInt(r.open)}</Link> : "0") },
             { key: "resolved", label: "Resolved", align: "right", render: (r) => fmtInt(r.resolved) },
             { key: "discarded", label: "Discarded", align: "right", render: (r) => fmtInt(r.discarded) },
+            { key: "oldest", label: "Oldest open", render: (r) => (r.oldest_open_at ? fmtTime(r.oldest_open_at, { seconds: false }) : <span className="muted">none open</span>) },
             { key: "bar", label: "", render: (r) => <ProgressBar counts={{ open: r.open, resolved: r.resolved, discarded: r.discarded }} order={["resolved", "discarded", "open"]} /> },
           ]}
         />

@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, useLoad } from "../api";
 import { IntervalGrid, ProgressBar, statusLegend } from "../components/charts";
 import { DataTable } from "../components/DataTable";
-import { fmtDate, fmtDuration, fmtInt, fmtTime, rcText } from "../components/format";
+import { dayOf, fmtDate, fmtDuration, fmtInt, fmtTime, rcText } from "../components/format";
 import { Crumbs, Empty, KV, Legend, Load, RcChip, StatusChip, Tile } from "../components/ui";
 import type { Backfill, BackfillDetail, BackfillInterval, IntervalStatus } from "../types";
 
@@ -46,7 +46,7 @@ export function BackfillList() {
                 empty="No backfills (or ctl.backfill does not exist yet)."
                 columns={[
                   { key: "id", label: "Backfill", sort: (b) => b.backfill_id, render: (b) => <><Link to={`/backfills/${b.backfill_id}`} onClick={(e) => e.stopPropagation()}>#{b.backfill_id}</Link><span className="cell-sub"><code>{b.dag_id}</code></span></> },
-                  { key: "range", label: "Range", nowrap: true, render: (b) => <>{fmtDate(b.from_date, true)} → {fmtDate(b.to_date, true)}<span className="cell-sub">{b.intervals_total} intervals</span></> },
+                  { key: "range", label: "Range", nowrap: true, render: (b) => <>{fmtDate(b.from_date, true)} → {fmtDate(b.to_date, true)}<span className="cell-sub">{b.intervals_total} intervals{b.notes ? ` · ${b.notes}` : ""}</span></> },
                   { key: "status", label: "Status", render: (b) => <StatusChip status={b.status} /> },
                   { key: "progress", label: "Progress", render: progress },
                   { key: "counts", label: "Failed · running · pending", render: (b) => (
@@ -97,8 +97,10 @@ function Detail({ b }: { b: BackfillDetail }) {
           ["Pipeline", pipeline ? <Link to={`/pipelines/${pipeline}`}><code>{pipeline}</code></Link> : <span className="muted">–</span>],
           ["Range", `${fmtDate(b.from_date, true)} → ${fmtDate(b.to_date, true)} · ${b.intervals_total} ${weekly ? "weekly" : "daily"} intervals`],
           ["Requested", `${fmtTime(b.requested_at)} by ${b.requested_by}`],
+          ["Settings", `${b.timezone ?? "–"} · up to ${b.max_parallel ?? "–"} intervals at a time`],
+          ...(b.notes ? [["Notes", b.notes] as [string, string]] : []),
           ["Ran", `${b.started_at ? fmtTime(b.started_at) : "not started"} → ${b.finished_at ? fmtTime(b.finished_at) : "not finished"}`],
-          ["Interval runs", pipeline && b.started_at ? <Link to={`/runs?pipeline_id=${pipeline}&mode=backfill&date_from=${b.started_at.slice(0, 10)}${b.finished_at ? `&date_to=${b.finished_at.slice(0, 10)}` : ""}`}>backfill runs of {pipeline} →</Link> : <span className="muted">–</span>],
+          ["Interval runs", pipeline && b.started_at ? <Link to={`/runs?pipeline_id=${pipeline}&date_from=${dayOf(b.started_at)}${b.finished_at ? `&date_to=${dayOf(b.finished_at)}` : ""}`}>runs of {pipeline} in that period →</Link> : <span className="muted">–</span>],
         ]} />
       </div>
       <figure className="panel chart">

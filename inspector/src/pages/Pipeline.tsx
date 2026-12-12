@@ -30,7 +30,15 @@ function Configuration({ d }: { d: PipelineDetail }) {
     <>
       <KV items={[
         ["File", c.path ? <code>{c.path}</code> : <NotRecorded what="no pipeline.yaml matched this pipeline id" />],
-        ["Config hash", <code>{c.hash}</code>],
+        ["Config hash", <><code>{c.hash}</code> <span className="muted">applied</span></>],
+        ["File hash", c.file_hash == null ? <NotRecorded what="the file was not read" /> : (
+          <>
+            <code>{c.file_hash}</code>{" "}
+            {c.file_hash !== c.hash
+              ? <Badge tone="warn" title="pipeline.yaml on disk has changed since this config was applied; the next run applies it">file differs from applied config</Badge>
+              : <span className="muted">same as applied</span>}
+          </>
+        )],
         ["Applied", fmtTime(d.pipeline.applied_at, { year: true })],
       ]} />
       <h4 style={{ margin: "14px 0 6px" }}>Config versions</h4>
@@ -273,14 +281,14 @@ function Body({ d }: { d: PipelineDetail }) {
             ["Description", p.description ?? "–"],
             ["Owner · version", `${p.owner} · v${p.version}`],
             ["State", p.enabled ? "enabled" : <StatusChip status="skipped" label="disabled" />],
-            ["Tags", p.tags.length ? p.tags.map((t) => <Badge key={t}>{t}</Badge>) : "–"],
+            ["Tags", p.tags?.length ? p.tags.map((t) => <Badge key={t}>{t}</Badge>) : "–"],
             ["Config", <><code>{shortHash(p.config_hash, 12)}</code> <span className="muted">applied {fmtTime(p.applied_at, { year: true })}</span></>],
             ["Last run", p.last_run ? <>{fmtTime(p.last_run.started_at)} · {fmtDuration(p.last_run.duration_ms)} · return code {p.last_run.return_code ?? "–"}</> : "–"],
           ]} />
         </>
       ),
     },
-    { n: 2, id: "configuration", title: "Configuration", state: d.config.yaml ? (d.config.versions.length > 1 ? "warning" : "ok") : "not recorded", body: <Configuration d={d} />,
+    { n: 2, id: "configuration", title: "Configuration", state: d.config.yaml ? (d.config.versions.length > 1 || (d.config.file_hash != null && d.config.file_hash !== d.config.hash) ? "warning" : "ok") : "not recorded", body: <Configuration d={d} />,
       note: "The pipeline.yaml whose pipeline.id matches, and every config hash its runs have recorded." },
     { n: 3, id: "entities", title: "Entities and data", state: stale ? "warning" : "ok", body: <Entities d={d} />,
       note: "ctl.pipeline_entity with the tables per layer, row counts, watermark age and open quarantine. A row opens the entity." },
@@ -324,6 +332,7 @@ export default function Pipeline() {
         </div>
         {data.data && (
           <div className="right">
+            {data.data.config.file_hash != null && data.data.config.file_hash !== data.data.config.hash && <Badge tone="warn">file differs from applied config</Badge>}
             {data.data.pipeline.enabled ? <span className="chip s-ok">enabled</span> : <StatusChip status="skipped" label="disabled" />}
             <Link to={`/runs?pipeline_id=${id}`}><button>All runs</button></Link>
           </div>

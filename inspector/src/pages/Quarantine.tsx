@@ -117,12 +117,12 @@ export default function Quarantine() {
           {(p) => (
             <DataTable<QuarantineRow>
               rows={p.items}
-              rowKey={(q) => `${q.table}-${q.quarantine_id}`}
+              rowKey={(q) => `${q.table}-${q.quarantine_id ?? JSON.stringify(q.key)}-${q.run_id}-${q.quarantined_at}`}
               server={{ total: p.total, page: p.page, pageSize: p.page_size, onPage: (n) => set({ page: n > 1 ? String(n) : null }) }}
               empty="No quarantined rows match."
               footNote={f.status === "all" ? "every status" : `status ${f.status}`}
               columns={[
-                { key: "id", label: "Row", nowrap: true, render: (q) => <>#{q.quarantine_id}<span className="cell-sub">{fmtTime(q.quarantined_at, { seconds: false })}</span></> },
+                { key: "id", label: "Row", nowrap: true, render: (q) => <>{q.quarantine_id == null ? <span className="muted" title="P2 quarantine tables have no id column">–</span> : `#${q.quarantine_id}`}<span className="cell-sub">{fmtTime(q.quarantined_at, { seconds: false })}</span></> },
                 { key: "where", label: "Entity · table", render: (q) => <><Link to={`/pipelines/${q.pipeline_id}/entities/${q.entity}`}>{q.entity}</Link><span className="cell-sub"><code>{q.table}</code></span></> },
                 { key: "rule", label: "Rule · reason", render: (q) => (
                   <>

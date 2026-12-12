@@ -47,13 +47,17 @@ function Dag({ s }: { s: Schedule }) {
     <section className="panel report-section" id={s.dag_id}>
       <h3>
         <code style={{ fontSize: 15 }}>{s.dag_id}</code>
-        {s.tags.map((t) => <Badge key={t}>{t}</Badge>)}
+        {(s.tags ?? []).map((t) => <Badge key={t}>{t}</Badge>)}
       </h3>
       <div className="grid2" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.4fr)" }}>
         <dl className="kv">
           <dt>What</dt><dd>{s.description ?? "–"}</dd>
           <dt>Schedule</dt>
-          <dd>{s.schedule ? <code>{s.schedule}</code> : <span className="muted">none</span>} <span className="muted">· {cronText(s.schedule)}</span></dd>
+          <dd>
+            {s.schedule ? <><code>{s.schedule}</code> <span className="muted">· {cronText(s.schedule)}</span></> : s.schedule_assets?.length ? (
+              <>when these assets update: {s.schedule_assets.map((a) => <code key={a} style={{ marginRight: 6 }}>{a}</code>)}</>
+            ) : <span className="muted">{cronText(null)}</span>}
+          </dd>
           <dt>Timezone</dt><dd>{s.timezone ?? <span className="muted">–</span>}</dd>
           <dt>Pipelines</dt>
           <dd>{s.pipelines.length ? s.pipelines.map((p) => <Link key={p} to={`/pipelines/${p}`} style={{ marginRight: 8 }}><code>{p}</code></Link>) : <span className="muted">none in PIPELINE_DAGS</span>}</dd>

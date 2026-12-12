@@ -164,7 +164,9 @@ function LayerCell({ c, warn }: { c: Reconciliation | undefined; warn?: boolean 
 function Entities({ r }: { r: Report }) {
   const p = r.run.params as Record<string, unknown>;
   const backfill = Array.isArray(p.backfill) ? (p.backfill as (string | null)[]) : null;
-  const layer = (e: RunEntity, l: string) => e.reconciliation.find((c) => c.layer === l);
+  // a layer can have two rows: the entity's own check and the gold check ("<entity>:gold"); prefer the entity's
+  const layer = (e: RunEntity, l: string) =>
+    e.reconciliation.find((c) => c.layer === l && (c.check == null || c.check === e.entity)) ?? e.reconciliation.find((c) => c.layer === l);
   const source = (e: RunEntity) => e.reconciliation.find((c) => SOURCE_LAYERS.includes(c.layer));
   const srcName = Array.from(new Set(r.entities.map((e) => source(e)?.layer).filter(Boolean))).join(" / ") || "src";
   const hasGold = r.entities.some((e) => layer(e, "gold"));
@@ -189,7 +191,9 @@ function Entities({ r }: { r: Report }) {
           ...(hasGold ? [{ key: "gold", label: "gold", align: "right" as const, render: (e: RunEntity) => <LayerCell c={layer(e, "gold")} /> }] : []),
           { key: "window", label: "Window · watermark after", render: (e) => (
             <span style={{ fontSize: 12.5 }} className="nowrap">
-              {e.window ? <>{fmtTime(e.window.from)}<br />→ {fmtTime(e.window.to)}</> : <NotRecorded what={e.window_note === "not_recorded" ? "window not recorded" : "no window"} />}
+              {e.window ? (
+                <>{e.window.from ? fmtTime(e.window.from) : <span className="muted">start</span>}<br />→ {e.window.to ? fmtTime(e.window.to) : <span className="muted">open end</span>}</>
+              ) : <NotRecorded what={e.window_note === "not_recorded" ? "window not recorded" : "no window"} />}
               <span className="cell-sub">after: {e.watermark_after ? fmtTime(e.watermark_after) : "not moved"}</span>
             </span>
           ) },
@@ -318,7 +322,7 @@ function Summary({ r }: { r: Report }) {
   const items: [ReactNode, ReactNode][] = [
     ["Pipeline", <Link to={`/pipelines/${run.pipeline_id}`}><code>{run.pipeline_id}</code></Link>],
     ["Status", <><StatusChip status={run.status} /> <RcChip rc={run.return_code} /> <span className="muted">{rcText(run.return_code)}</span></>],
-    ["Mode", <>{run.mode}{typeof p.mode === "string" && p.mode !== run.mode && <span className="muted"> (params.mode: {p.mode as string})</span>}{typeof p.rebuild_layer === "string" && <> · rebuild layer <code>{p.rebuild_layer as string}</code></>}</>],
+    ["Mode", <>{run.mode ?? <span className="muted">not set</span>}{typeof p.mode === "string" && p.mode !== run.mode && <span className="muted"> (params.mode: {p.mode as string})</span>}{typeof p.rebuild_layer === "string" && <> · rebuild layer <code>{p.rebuild_layer as string}</code></>}</>],
     ["Started · ended", <>{fmtTime(run.started_at, { year: true })} → {run.ended_at ? fmtTime(run.ended_at) : <span className="s-run">still running</span>} <span className="muted">({fmtDuration(run.duration_ms)})</span></>],
     ["Attempts · retries", <>{run.attempts == null ? <NotRecorded /> : run.attempts}{" · "}{run.retries == null ? <NotRecorded /> : `${run.retries} transient retr${run.retries === 1 ? "y" : "ies"}`}{typeof p.resumed_at === "string" && <span className="muted"> · resumed {fmtTime(p.resumed_at as string)}</span>}</>],
   ];
