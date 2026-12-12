@@ -87,6 +87,10 @@ class FxLoadResult:
     missing: dict[str, int] = field(default_factory=dict)
 
 
+class NonPositiveRateError(PermanentSourceError):
+    """ECB returned a rate of zero or below (quality rule X01): fail the run, don't retry."""
+
+
 def ecb_url(start: date, end: date, series: str = ECB_SERIES) -> str:
     """The ECB Data Portal CSV URL for ``series`` between ``start`` and ``end``."""
     return (
@@ -144,7 +148,7 @@ def parse_ecb_csv(text: str) -> list[Observation]:
             log.warning("skipping non-numeric ECB value %r", raw)
             continue
         if value <= 0:
-            raise PermanentSourceError(f"ECB rate must be above zero, got {raw}")
+            raise NonPositiveRateError(f"ECB rate must be above zero, got {raw}")
         out.append(
             Observation(
                 currency=row["CURRENCY"].strip().upper(),

@@ -48,8 +48,35 @@ def test_expected_tasks_retries_pools_tags(dags: dict[str, Any]) -> None:
 
 
 def test_dynamic_mapping_per_entity(dags: dict[str, Any]) -> None:
-    load = dags["e1_berka_daily"].get_task("p1_engine.load_silver")
-    assert type(load).__name__ == "MappedOperator"
+    refresh = dags["e1_fdic_weekly"].get_task("refresh")
+    assert type(refresh).__name__ == "MappedOperator"
+
+
+def test_berka_and_ecb_dags_use_the_real_callables(dags: dict[str, Any]) -> None:
+    berka = dags["e1_berka_daily"]
+    assert {t.task_id for t in berka.tasks} == {
+        "replay_advance",
+        "p1_engine",
+        "p1_engine_quality_gate",
+        PUBLISH_TASK_ID,
+    }
+    advance, engine = berka.get_task("replay_advance"), berka.get_task("p1_engine")
+    assert advance.op_kwargs["dotted"] == "e1.p2.berka.advance_replay"
+    assert engine.op_kwargs["dotted"] == "e1.p2.berka.run_p1_engine"
+    assert {t.task_id for t in engine.upstream_list} == {"replay_advance"}
+    publish = berka.get_task(PUBLISH_TASK_ID)
+    assert {t.task_id for t in publish.upstream_list} == {"p1_engine_quality_gate"}
+
+    ecb = dags["e1_ecb_rates"]
+    assert {t.task_id for t in ecb.tasks} == {
+        "load_rates",
+        "load_rates_quality_gate",
+        PUBLISH_TASK_ID,
+    }
+    load = ecb.get_task("load_rates")
+    assert load.op_kwargs["dotted"] == "e1.p2.ecb.load_rates"
+    assert load.pool == "ecb_api"
+    assert [a.uri for a in ecb.get_task(PUBLISH_TASK_ID).outlets] == ["e1/silver/fx_rate_daily"]
 
 
 def test_task_groups(dags: dict[str, Any]) -> None:
