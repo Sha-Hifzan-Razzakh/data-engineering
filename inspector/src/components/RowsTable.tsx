@@ -23,7 +23,8 @@ function cell(v: unknown, col: RowColumn): ReactNode {
     return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits ?? 6, useGrouping: !/_id$|^cert$/.test(col.name) });
   }
   const s = String(v);
-  return s.length > 32 ? <span title={s}>{s.slice(0, 30)}…</span> : s;
+  // long text wraps to at most two lines instead of widening the table
+  return s.length > 18 ? <span className="cellclip" title={s}>{s}</span> : s;
 }
 
 export function RowsTable({ page, onPage, urlKey, maxDefault = 7 }: {
@@ -42,10 +43,10 @@ export function RowsTable({ page, onPage, urlKey, maxDefault = 7 }: {
     const optional = engine || (!keep && ++business > limit);
     return {
       key: c.name,
-      label: c.name,
+      label: c.name.replace(/_/g, "_\u200b"), // long column names break after an underscore
       title: `${c.type}${c.pii ? " · PII" : ""}`,
       optional,
-      nowrap: true,
+      nowrap: !/text|char/.test(c.type),
       align: /int|numeric|bigint|smallint/.test(c.type) && !/_id$/.test(c.name) ? "right" : undefined,
       render: (r) => cell(r[c.name], c),
     };
