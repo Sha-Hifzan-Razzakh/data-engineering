@@ -38,3 +38,7 @@ airflow/*.db
 .idea/
 .DS_Store
 Thumbs.db
+
+# Inspector (node)
+inspector/node_modules/
+inspector/dist/

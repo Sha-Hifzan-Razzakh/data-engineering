@@ -1,0 +1,1145 @@
+{
+ "1": {
+  "days": 1,
+  "generated_at": "2026-12-12T09:30:00+04:00",
+  "tiles": {
+   "pipelines": 4,
+   "enabled_pipelines": 4,
+   "runs": 55,
+   "succeeded": 51,
+   "failed": 2,
+   "skipped": 0,
+   "running": 2,
+   "rows_read": 384448,
+   "rows_written": 28928,
+   "rows_quarantined": 36,
+   "breaches": 0,
+   "stale_entities": 7,
+   "open_quarantine": 87
+  },
+  "series": [
+   {
+    "day": "2026-12-12",
+    "succeeded": 51,
+    "failed": 2,
+    "skipped": 0,
+    "rows_written": 28928,
+    "rows_quarantined": 36
+   }
+  ],
+  "failing": [
+   {
+    "pipeline_id": "e1_p2_cfpb",
+    "run_id": 3196,
+    "started_at": "2026-12-12T08:59:24+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "complaint",
+    "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)"
+   },
+   {
+    "pipeline_id": "e1_p2_cfpb",
+    "run_id": 3180,
+    "started_at": "2026-12-12T08:32:50+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "complaint",
+    "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)"
+   }
+  ],
+  "freshness": [
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   }
+  ],
+  "breaches": []
+ },
+ "7": {
+  "days": 7,
+  "generated_at": "2026-12-12T09:30:00+04:00",
+  "tiles": {
+   "pipelines": 4,
+   "enabled_pipelines": 4,
+   "runs": 101,
+   "succeeded": 94,
+   "failed": 4,
+   "skipped": 1,
+   "running": 2,
+   "rows_read": 1727074,
+   "rows_written": 138517,
+   "rows_quarantined": 201,
+   "breaches": 22,
+   "stale_entities": 7,
+   "open_quarantine": 87
+  },
+  "series": [
+   {
+    "day": "2026-12-06",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 13848,
+    "rows_quarantined": 33
+   },
+   {
+    "day": "2026-12-07",
+    "succeeded": 11,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 21502,
+    "rows_quarantined": 31
+   },
+   {
+    "day": "2026-12-08",
+    "succeeded": 6,
+    "failed": 1,
+    "skipped": 0,
+    "rows_written": 17806,
+    "rows_quarantined": 42
+   },
+   {
+    "day": "2026-12-09",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 19504,
+    "rows_quarantined": 18
+   },
+   {
+    "day": "2026-12-10",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 1,
+    "rows_written": 21149,
+    "rows_quarantined": 33
+   },
+   {
+    "day": "2026-12-11",
+    "succeeded": 5,
+    "failed": 1,
+    "skipped": 0,
+    "rows_written": 15780,
+    "rows_quarantined": 8
+   },
+   {
+    "day": "2026-12-12",
+    "succeeded": 51,
+    "failed": 2,
+    "skipped": 0,
+    "rows_written": 28928,
+    "rows_quarantined": 36
+   }
+  ],
+  "failing": [
+   {
+    "pipeline_id": "e1_p2_cfpb",
+    "run_id": 3196,
+    "started_at": "2026-12-12T08:59:24+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "complaint",
+    "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)"
+   },
+   {
+    "pipeline_id": "e1_p2_cfpb",
+    "run_id": 3180,
+    "started_at": "2026-12-12T08:32:50+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "complaint",
+    "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)"
+   },
+   {
+    "pipeline_id": "e1_p2_dld",
+    "run_id": 3150,
+    "started_at": "2026-12-11T07:00:30+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "transaction",
+    "message": "ParserError: Error tokenizing data. C error: Expected 26 fields in line 18233, saw 27 (data/landing/dld/transactions/transactions_2026-12-10.csv)"
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "run_id": 3125,
+    "started_at": "2026-12-08T01:00:04+04:00",
+    "return_code": 3,
+    "failed_step": "validate",
+    "entity": "loan",
+    "message": "{\"rows_in\": 1, \"fixed\": 0, \"deduplicated\": 0, \"quarantined\": 1, \"rows_out\": 0, \"quarantine_share\": 1.0, \"threshold\": 0.01}"
+   }
+  ],
+  "freshness": [
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   }
+  ],
+  "breaches": [
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 1174.0,
+    "expected_low": 271.5,
+    "expected_high": 814.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "metric": "volume",
+    "value": 6.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 7.0,
+    "expected_low": 2.0,
+    "expected_high": 6.0,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 6.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "metric": "volume",
+    "value": 7.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 4313.0,
+    "expected_low": 271.5,
+    "expected_high": 814.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "p50:amount_czk",
+    "value": 86.0,
+    "expected_low": 1124.06,
+    "expected_high": 3372.18,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "metric": "volume",
+    "value": 24.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 31.0,
+    "expected_low": 2.0,
+    "expected_high": 6.0,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 32.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "metric": "volume",
+    "value": 8.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "metric": "volume",
+    "value": 8.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "metric": "volume",
+    "value": 25.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 1135.0,
+    "expected_low": 271.5,
+    "expected_high": 814.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 7.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 8.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "metric": "volume",
+    "value": 5.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3114,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 5.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-07T01:00:10+04:00"
+   }
+  ]
+ },
+ "30": {
+  "days": 30,
+  "generated_at": "2026-12-12T09:30:00+04:00",
+  "tiles": {
+   "pipelines": 4,
+   "enabled_pipelines": 4,
+   "runs": 275,
+   "succeeded": 268,
+   "failed": 4,
+   "skipped": 1,
+   "running": 2,
+   "rows_read": 6888145,
+   "rows_written": 593097,
+   "rows_quarantined": 759,
+   "breaches": 26,
+   "stale_entities": 7,
+   "open_quarantine": 87
+  },
+  "series": [
+   {
+    "day": "2026-11-13",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 22400,
+    "rows_quarantined": 25
+   },
+   {
+    "day": "2026-11-14",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 21459,
+    "rows_quarantined": 28
+   },
+   {
+    "day": "2026-11-15",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 17692,
+    "rows_quarantined": 32
+   },
+   {
+    "day": "2026-11-16",
+    "succeeded": 11,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 18277,
+    "rows_quarantined": 31
+   },
+   {
+    "day": "2026-11-17",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 17131,
+    "rows_quarantined": 12
+   },
+   {
+    "day": "2026-11-18",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 20825,
+    "rows_quarantined": 28
+   },
+   {
+    "day": "2026-11-19",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 20319,
+    "rows_quarantined": 29
+   },
+   {
+    "day": "2026-11-20",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 19707,
+    "rows_quarantined": 32
+   },
+   {
+    "day": "2026-11-21",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 16356,
+    "rows_quarantined": 14
+   },
+   {
+    "day": "2026-11-22",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 14753,
+    "rows_quarantined": 26
+   },
+   {
+    "day": "2026-11-23",
+    "succeeded": 11,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 20138,
+    "rows_quarantined": 6
+   },
+   {
+    "day": "2026-11-24",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 22918,
+    "rows_quarantined": 20
+   },
+   {
+    "day": "2026-11-25",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 22797,
+    "rows_quarantined": 28
+   },
+   {
+    "day": "2026-11-26",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 17918,
+    "rows_quarantined": 26
+   },
+   {
+    "day": "2026-11-27",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 20565,
+    "rows_quarantined": 39
+   },
+   {
+    "day": "2026-11-28",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 22401,
+    "rows_quarantined": 26
+   },
+   {
+    "day": "2026-11-29",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 20547,
+    "rows_quarantined": 17
+   },
+   {
+    "day": "2026-11-30",
+    "succeeded": 11,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 32942,
+    "rows_quarantined": 9
+   },
+   {
+    "day": "2026-12-01",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 16363,
+    "rows_quarantined": 26
+   },
+   {
+    "day": "2026-12-02",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 16236,
+    "rows_quarantined": 36
+   },
+   {
+    "day": "2026-12-03",
+    "succeeded": 8,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 16937,
+    "rows_quarantined": 26
+   },
+   {
+    "day": "2026-12-04",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 17288,
+    "rows_quarantined": 17
+   },
+   {
+    "day": "2026-12-05",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 18611,
+    "rows_quarantined": 25
+   },
+   {
+    "day": "2026-12-06",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 13848,
+    "rows_quarantined": 33
+   },
+   {
+    "day": "2026-12-07",
+    "succeeded": 11,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 21502,
+    "rows_quarantined": 31
+   },
+   {
+    "day": "2026-12-08",
+    "succeeded": 6,
+    "failed": 1,
+    "skipped": 0,
+    "rows_written": 17806,
+    "rows_quarantined": 42
+   },
+   {
+    "day": "2026-12-09",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 0,
+    "rows_written": 19504,
+    "rows_quarantined": 18
+   },
+   {
+    "day": "2026-12-10",
+    "succeeded": 7,
+    "failed": 0,
+    "skipped": 1,
+    "rows_written": 21149,
+    "rows_quarantined": 33
+   },
+   {
+    "day": "2026-12-11",
+    "succeeded": 5,
+    "failed": 1,
+    "skipped": 0,
+    "rows_written": 15780,
+    "rows_quarantined": 8
+   },
+   {
+    "day": "2026-12-12",
+    "succeeded": 51,
+    "failed": 2,
+    "skipped": 0,
+    "rows_written": 28928,
+    "rows_quarantined": 36
+   }
+  ],
+  "failing": [
+   {
+    "pipeline_id": "e1_p2_cfpb",
+    "run_id": 3196,
+    "started_at": "2026-12-12T08:59:24+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "complaint",
+    "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)"
+   },
+   {
+    "pipeline_id": "e1_p2_cfpb",
+    "run_id": 3180,
+    "started_at": "2026-12-12T08:32:50+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "complaint",
+    "message": "HTTPStatusError: Server error '504 Gateway Timeout' for url 'https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/' (after 5 attempts)"
+   },
+   {
+    "pipeline_id": "e1_p2_dld",
+    "run_id": 3150,
+    "started_at": "2026-12-11T07:00:30+04:00",
+    "return_code": 4,
+    "failed_step": "error",
+    "entity": "transaction",
+    "message": "ParserError: Error tokenizing data. C error: Expected 26 fields in line 18233, saw 27 (data/landing/dld/transactions/transactions_2026-12-10.csv)"
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "run_id": 3125,
+    "started_at": "2026-12-08T01:00:04+04:00",
+    "return_code": 3,
+    "failed_step": "validate",
+    "entity": "loan",
+    "message": "{\"rows_in\": 1, \"fixed\": 0, \"deduplicated\": 0, \"quarantined\": 1, \"rows_out\": 0, \"quarantine_share\": 1.0, \"threshold\": 0.01}"
+   }
+  ],
+  "freshness": [
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   },
+   {
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "last_value": "2026-12-12T01:00:03+04:00",
+    "updated_at": "2026-12-12T01:06:15+04:00",
+    "age_minutes": 503,
+    "freshness_max_minutes": 15,
+    "stale": true
+   }
+  ],
+  "breaches": [
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 1174.0,
+    "expected_low": 271.5,
+    "expected_high": 814.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "metric": "volume",
+    "value": 6.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 7.0,
+    "expected_low": 2.0,
+    "expected_high": 6.0,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 6.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3147,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "metric": "volume",
+    "value": 7.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-11T01:00:18+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 4313.0,
+    "expected_low": 271.5,
+    "expected_high": 814.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "p50:amount_czk",
+    "value": 86.0,
+    "expected_low": 1124.06,
+    "expected_high": 3372.18,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "account",
+    "metric": "volume",
+    "value": 24.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 31.0,
+    "expected_low": 2.0,
+    "expected_high": 6.0,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 32.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "metric": "volume",
+    "value": 8.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "metric": "volume",
+    "value": 8.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3139,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "metric": "volume",
+    "value": 25.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-10T00:48:57+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 1135.0,
+    "expected_low": 271.5,
+    "expected_high": 814.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 7.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 8.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "loan",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "card",
+    "metric": "volume",
+    "value": 2.0,
+    "expected_low": 0.5,
+    "expected_high": 1.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3132,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "standing_order",
+    "metric": "volume",
+    "value": 5.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-09T01:00:19+04:00"
+   },
+   {
+    "run_id": 3114,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 5.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-07T01:00:10+04:00"
+   },
+   {
+    "run_id": 3100,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "disposition",
+    "metric": "volume",
+    "value": 5.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-12-05T01:00:10+04:00"
+   },
+   {
+    "run_id": 3060,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "volume",
+    "value": 4224.0,
+    "expected_low": 262.0,
+    "expected_high": 786.0,
+    "observed_at": "2026-11-30T01:00:32+04:00"
+   },
+   {
+    "run_id": 3060,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "transaction",
+    "metric": "p50:amount_czk",
+    "value": 86.0,
+    "expected_low": 1110.655,
+    "expected_high": 3331.965,
+    "observed_at": "2026-11-30T01:00:32+04:00"
+   },
+   {
+    "run_id": 3000,
+    "pipeline_id": "e1_p1_core_banking",
+    "entity": "client",
+    "metric": "volume",
+    "value": 5.0,
+    "expected_low": 1.5,
+    "expected_high": 4.5,
+    "observed_at": "2026-11-22T01:00:14+04:00"
+   }
+  ]
+ }
+}

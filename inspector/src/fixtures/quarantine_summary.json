@@ -1,0 +1,76 @@
+{
+ "by_rule": [
+  {
+   "pipeline_id": "e1_p2_dld",
+   "entity": "transaction",
+   "rule_id": "e1_p2_dld.L01",
+   "open": 56,
+   "resolved": 0,
+   "discarded": 42,
+   "oldest_open_at": "2026-11-05T07:00:24+04:00"
+  },
+  {
+   "pipeline_id": "e1_p1_core_banking",
+   "entity": "transaction",
+   "rule_id": "e1_p1_core_banking.T02",
+   "open": 21,
+   "resolved": 0,
+   "discarded": 3,
+   "oldest_open_at": "2026-11-01T01:00:11+04:00"
+  },
+  {
+   "pipeline_id": "e1_p1_core_banking",
+   "entity": "transaction",
+   "rule_id": "e1_p1_core_banking.T03",
+   "open": 4,
+   "resolved": 23,
+   "discarded": 0,
+   "oldest_open_at": "2026-12-04T01:00:08+04:00"
+  },
+  {
+   "pipeline_id": "e1_p2_dld",
+   "entity": "project",
+   "rule_id": "e1_p2_dld.L05",
+   "open": 4,
+   "resolved": 0,
+   "discarded": 0,
+   "oldest_open_at": "2026-11-03T07:00:27+04:00"
+  },
+  {
+   "pipeline_id": "e1_p1_core_banking",
+   "entity": "transaction",
+   "rule_id": "e1_p1_core_banking.T05",
+   "open": 1,
+   "resolved": 30,
+   "discarded": 0,
+   "oldest_open_at": "2026-12-10T00:48:54+04:00"
+  },
+  {
+   "pipeline_id": "e1_p2_fdic",
+   "entity": "financials",
+   "rule_id": "e1_p2_fdic.F02",
+   "open": 1,
+   "resolved": 0,
+   "discarded": 0,
+   "oldest_open_at": "2026-11-30T03:01:01+04:00"
+  },
+  {
+   "pipeline_id": "e1_p1_core_banking",
+   "entity": "loan",
+   "rule_id": "e1_p1_core_banking.L01",
+   "open": 0,
+   "resolved": 1,
+   "discarded": 0,
+   "oldest_open_at": null
+  },
+  {
+   "pipeline_id": "e1_p2_cfpb",
+   "entity": "complaint",
+   "rule_id": "e1_p2_cfpb.C02",
+   "open": 0,
+   "resolved": 870,
+   "discarded": 0,
+   "oldest_open_at": null
+  }
+ ]
+}

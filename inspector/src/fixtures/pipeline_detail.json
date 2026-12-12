@@ -1,0 +1,1077 @@
+{
+ "e1_p1_core_banking": {
+  "pipeline": {
+   "pipeline_id": "e1_p1_core_banking",
+   "version": 2,
+   "owner": "hifzan",
+   "description": "Berka core-banking replay to bronze, silver and gold",
+   "enabled": true,
+   "config_hash": "09995871cc38cb01b2c2c9861388965fd2c86a30c811d45e09b95eb7b73580ec",
+   "applied_at": "2026-12-03T00:40:12+04:00",
+   "entities": 8,
+   "tags": [
+    "epic:e1",
+    "domain:core-banking"
+   ],
+   "last_run": {
+    "run_id": 3153,
+    "status": "succeeded",
+    "return_code": 1,
+    "started_at": "2026-12-12T01:00:02+04:00",
+    "ended_at": "2026-12-12T01:06:15+04:00",
+    "duration_ms": 373381
+   },
+   "runs_7d": {
+    "succeeded": 6,
+    "failed": 1,
+    "skipped": 1,
+    "running": 0
+   },
+   "rows_written_7d": 9480,
+   "rows_quarantined_7d": 11,
+   "open_quarantine": 26,
+   "stale_entities": 7,
+   "schedule": {
+    "dag_id": "e1_berka_daily",
+    "schedule": "0 1 * * *",
+    "timezone": "Asia/Dubai"
+   }
+  },
+  "config": {
+   "hash": "09995871cc38cb01b2c2c9861388965fd2c86a30c811d45e09b95eb7b73580ec",
+   "path": "specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml",
+   "yaml": "# Epic 1 / P1 core-banking batch: Berka replay (src) -> bronze -> silver -> gold.\n# Column mappings follow the \"P1 columns\" tab of the Epic 1 specs doc.\nversion: 2\npipeline:\n  id: e1_p1_core_banking\n  owner: hifzan\n  description: Berka core-banking replay to bronze, silver and gold\n  tags: [epic:e1, domain:core-banking]\n\nsource:\n  type: postgres\n  connection: ${E1BANK_DSN}\n  schema: src\n  discovery:\n    include_tables: [\"*\"]\n    exclude_tables: [replay_clock, outbox]\n    exclude_columns_matching: [\"^_\"]\n  extraction:\n    isolation: repeatable_read\n    page_by: [updated_at, pk]\n    page_size: 50000\n\ndefaults:\n  load_type: watermark\n  watermark: {column: updated_at, overlap: 5m}\n  hash_columns: business\n  merge:\n    newer_wins_column: _src_updated_at\n    delete_mode: soft\n  quarantine: {threshold: 0.01, on_breach: return_code_3}\n  schema_drift: {new_nullable_column: add_and_warn, dropped_or_retyped: fail}\n  observability: {freshness_max: 15m, volume_band: 0.5, null_rate: key_columns, distribution: [amount_czk]}\n\nentities:\n  - name: transaction\n    source_table: transaction\n    bronze: bronze.berka__trans\n    silver: silver.transaction\n    primary_key: [trans_id]\n    source_filter: \"trans_date <= (SELECT replay_date FROM src.replay_clock)\"\n    dedup_order: [_src_updated_at desc]\n    quality_profile: transaction\n    route: {quarantine: quarantine.transaction}\n    columns:\n      - {source: trans_id, target: trans_id, type: bigint, nullable: false}\n      - {source: account_id, target: account_id, type: bigint, nullable: false,\n         references: silver.account.account_id, on_missing: inferred_member}\n      - {source: trans_date, target: trans_date, type: date, nullable: false}\n      - {source: type, target: direction, type: text, nullable: false,\n         transform: code_map(trans_direction)}\n      - {source: type, target: type_code, type: text, nullable: false,\n         rules: [\"allowed(PRIJEM|VYDAJ|VYBER)\"]}\n      - {source: operation, target: operation_en, type: text, nullable: false,\n         transform: code_map(operation), default: none}\n      - {source: k_symbol, target: category_en, type: text, nullable: false,\n         transform: code_map(k_symbol), default: unspecified}\n      - {source: amount, target: amount_czk, type: \"numeric(12,2)\", nullable: false,\n         rules: [non_negative]}\n      - {source: [amount, type], target: signed_amount_czk, type: \"numeric(12,2)\",\n         nullable: false, transform: signed_amount}\n      - {source: balance, target: balance_czk, type: \"numeric(12,2)\", nullable: false}\n      - {source: bank, target: counterparty_bank, type: char(2), transform: blank_to_null}\n      - {source: account, target: counterparty_account, type: text,\n         transform: blank_or_zero_to_null, pii: true}\n\n  - name: account\n    source_table: account\n    bronze: bronze.berka__account\n    silver: silver.account\n    primary_key: [account_id]\n    columns:\n      - {source: account_id, target: account_id, type: bigint, nullable: false}\n      - {source: district_id, target: district_id, type: integer, nullable: false,\n         references: silver.district.district_id, on_missing: quarantine}\n      - {source: frequency, target: statement_frequency, type: text, nullable: false,\n         transform: code_map(frequency)}\n      - {source: opened_date, target: opened_date, type: date, nullable: false}\n      - {source: current_balance, target: current_balance_czk, type: \"numeric(12,2)\",\n         nullable: false}\n\n  - name: client\n    source_table: client\n    bronze: bronze.berka__client\n    silver: silver.client\n    primary_key: [client_id]\n    passthrough: false  # the raw birth number stops at bronze\n    columns:\n      - {source: client_id, target: client_id, type: bigint, nullable: false}\n      - {source: birth_number, target: birth_date, type: date, nullable: false,\n         transform: birth_number_to_date(shift_years=28), pii: true}\n      - {source: birth_number, target: gender, type: char(1), nullable: false,\n         transform: birth_number_to_gender, pii: true, rules: [\"allowed(F|M)\"]}\n      - {source: district_id, target: district_id, type: integer, nullable: false,\n         references: silver.district.district_id, on_missing: quarantine}\n\n  - name: disposition\n    source_table: disposition\n    bronze: bronze.berka__disp\n    silver: silver.disposition\n    primary_key: [disp_id]\n    columns:\n      - {source: disp_id, target: disp_id, type: bigint, nullable: false}\n      - {source: client_id, target: client_id, type: bigint, nullable: false,\n         references: silver.client.client_id, on_missing: quarantine}\n      - {source: account_id, target: account_id, type: bigint, nullable: false,\n         references: silver.account.account_id, on_missing: quarantine}\n      - {source: type, target: role, type: text, nullable: false,\n         transform: code_map(disp_type)}\n\n  - name: loan\n    source_table: loan\n    bronze: bronze.berka__loan\n    silver: silver.loan\n    primary_key: [loan_id]\n    columns:\n      - {source: loan_id, target: loan_id, type: bigint, nullable: false}\n      - {source: account_id, target: account_id, type: bigint, nullable: false,\n         references: silver.account.account_id, on_missing: quarantine}\n      - {source: granted_date, target: granted_date, type: date, nullable: false}\n      - {source: [granted_date, duration], target: maturity_date, type: date, nullable: false,\n         transform: add_months}\n      - {source: amount, target: amount_czk, type: \"numeric(12,2)\", nullable: false,\n         rules: [positive]}\n      - {source: duration, target: duration_months, type: smallint, nullable: false,\n         rules: [\"allowed(12|24|36|48|60)\"]}\n      - {source: payments, target: payment_czk, type: \"numeric(12,2)\", nullable: false,\n         rules: [positive]}\n      - {source: status, target: status_code, type: char(1), nullable: false,\n         rules: [\"allowed(A|B|C|D)\"]}\n      - {source: status, target: status_en, type: text, nullable: false,\n         transform: code_map(loan_status)}\n      - {source: status, target: is_finished, type: boolean, nullable: false,\n         transform: in_set(A|B)}\n      - {source: status, target: is_problem, type: boolean, nullable: false,\n         transform: in_set(B|D)}\n\n  - name: card\n    source_table: card\n    bronze: bronze.berka__card\n    silver: silver.card\n    primary_key: [card_id]\n    columns:\n      - {source: card_id, target: card_id, type: bigint, nullable: false}\n      - {source: disp_id, target: disp_id, type: bigint, nullable: false,\n         references: silver.disposition.disp_id, on_missing: quarantine}\n      - {source: type, target: card_type, type: text, nullable: false,\n         rules: [\"allowed(junior|classic|gold)\"]}\n      - {source: issued_date, target: issued_date, type: date, nullable: false}\n\n  - name: standing_order\n    source_table: standing_order\n    bronze: bronze.berka__order\n    silver: silver.standing_order\n    primary_key: [order_id]\n    columns:\n      - {source: order_id, target: order_id, type: bigint, nullable: false}\n      - {source: account_id, target: account_id, type: bigint, nullable: false,\n         references: silver.account.account_id, on_missing: quarantine}\n      - {source: bank_to, target: recipient_bank, type: char(2), nullable: false}\n      - {source: account_to, target: recipient_account, type: text, nullable: false, pii: true}\n      - {source: amount, target: amount_czk, type: \"numeric(12,2)\", nullable: false,\n         rules: [positive]}\n      - {source: k_symbol, target: purpose_en, type: text, nullable: false,\n         transform: code_map(order_symbol), default: unspecified}\n\n  - name: district\n    source_table: district\n    bronze: bronze.berka__district\n    silver: silver.district\n    load_type: full\n    primary_key: [district_id]\n    columns:\n      - {source: district_id, target: district_id, type: integer, nullable: false}\n      - {source: name, target: name, type: text, nullable: false}\n      - {source: region, target: region, type: text, nullable: false}\n      - {source: inhabitants, target: inhabitants, type: integer, nullable: false,\n         rules: [positive]}\n      - {source: munis_lt_500, target: munis_lt_500, type: integer}\n      - {source: munis_500_1999, target: munis_500_1999, type: integer}\n      - {source: munis_2000_9999, target: munis_2000_9999, type: integer}\n      - {source: munis_ge_10000, target: munis_ge_10000, type: integer}\n      - {source: cities, target: cities, type: integer}\n      - {source: urban_ratio, target: urban_ratio_pct, type: \"numeric(5,1)\"}\n      - {source: avg_salary, target: avg_salary_czk, type: integer}\n      - {source: unemp_rate_95, target: unemployment_rate_95, type: \"numeric(5,2)\",\n         transform: question_mark_to_null}\n      - {source: unemp_rate_95, target: unemployment_rate_95_missing, type: boolean,\n         nullable: false, transform: is_question_mark}\n      - {source: unemp_rate_96, target: unemployment_rate_96, type: \"numeric(5,2)\"}\n      - {source: entrepreneurs_per_1000, target: entrepreneurs_per_1000, type: integer}\n      - {source: crimes_95, target: crimes_95, type: integer, transform: question_mark_to_null}\n      - {source: crimes_95, target: crimes_95_missing, type: boolean, nullable: false,\n         transform: is_question_mark}\n      - {source: crimes_96, target: crimes_96, type: integer}\n\ngold:\n  - {table: gold.dim_date, kind: reference, build: sql/gold/dim_date.sql}\n  - {table: gold.dim_district, kind: dimension, scd: 1, natural_key: [district_id],\n     unknown_member: true, depends_on: [silver.district]}\n  - {table: gold.dim_client, kind: dimension, scd: 1, natural_key: [client_id],\n     unknown_member: true, inferred_members: true, depends_on: [silver.client, gold.dim_district]}\n  - {table: gold.dim_account, kind: dimension, scd: 1, natural_key: [account_id],\n     unknown_member: true, inferred_members: true,\n     depends_on: [silver.account, silver.disposition, silver.card, silver.loan, gold.dim_client]}\n  - {table: gold.fact_transaction, kind: transaction_fact, grain: [trans_id],\n     partition: {by: trans_date, interval: month},\n     depends_on: [silver.transaction, gold.dim_account, silver.fx_rate_daily]}\n  - {table: gold.fact_account_balance_daily, kind: periodic_snapshot,\n     grain: [account_sk, date_sk], depends_on: [gold.fact_transaction]}\n  - {table: gold.fact_loan, kind: accumulating_snapshot, grain: [loan_id],\n     depends_on: [silver.loan, gold.dim_account, gold.fact_transaction]}\n  - {table: gold.agg_account_month, kind: aggregate, grain: [account_sk, month_start],\n     depends_on: [gold.fact_account_balance_daily, gold.fact_transaction]}\n\ncontract: contract.yaml\nquality: quality.yaml\nalerts: {on_failure: [log, email], on_quality_breach: [log]}\n",
+   "versions": [
+    {
+     "config_hash": "56e9593f8ec2942e42df79e37a020c27548c63d09333ba2e728f52c0b4194b4e",
+     "first_run_id": 2412,
+     "first_seen": "2026-10-02T01:00:06+04:00",
+     "last_seen": "2026-12-02T01:00:02+04:00",
+     "runs": 343,
+     "current": false
+    },
+    {
+     "config_hash": "09995871cc38cb01b2c2c9861388965fd2c86a30c811d45e09b95eb7b73580ec",
+     "first_run_id": 3085,
+     "first_seen": "2026-12-03T01:00:03+04:00",
+     "last_seen": "2026-12-12T01:00:02+04:00",
+     "runs": 12,
+     "current": true
+    }
+   ]
+  },
+  "entities": [
+   {
+    "entity": "transaction",
+    "source_table": "transaction",
+    "bronze": "bronze.berka__trans",
+    "silver": "silver.transaction",
+    "load_type": "watermark",
+    "primary_key": [
+     "trans_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": "trans_date <= (SELECT replay_date FROM src.replay_clock)",
+    "quarantine_table": "quarantine.transaction",
+    "enabled": true,
+    "columns": 12,
+    "pii_columns": 1,
+    "rules": 9,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 490162,
+     "silver": 440228,
+     "estimated": true
+    },
+    "open_quarantine": 26
+   },
+   {
+    "entity": "account",
+    "source_table": "account",
+    "bronze": "bronze.berka__account",
+    "silver": "silver.account",
+    "load_type": "watermark",
+    "primary_key": [
+     "account_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": null,
+    "quarantine_table": "quarantine.account",
+    "enabled": true,
+    "columns": 5,
+    "pii_columns": 0,
+    "rules": 1,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 3673,
+     "silver": 3231,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "client",
+    "source_table": "client",
+    "bronze": "bronze.berka__client",
+    "silver": "silver.client",
+    "load_type": "watermark",
+    "primary_key": [
+     "client_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": null,
+    "quarantine_table": "quarantine.client",
+    "enabled": true,
+    "columns": 4,
+    "pii_columns": 2,
+    "rules": 2,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 4444,
+     "silver": 3922,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "disposition",
+    "source_table": "disposition",
+    "bronze": "bronze.berka__disp",
+    "silver": "silver.disposition",
+    "load_type": "watermark",
+    "primary_key": [
+     "disp_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": null,
+    "quarantine_table": "quarantine.disposition",
+    "enabled": true,
+    "columns": 4,
+    "pii_columns": 0,
+    "rules": 1,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 4453,
+     "silver": 3930,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "loan",
+    "source_table": "loan",
+    "bronze": "bronze.berka__loan",
+    "silver": "silver.loan",
+    "load_type": "watermark",
+    "primary_key": [
+     "loan_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": null,
+    "quarantine_table": "quarantine.loan",
+    "enabled": true,
+    "columns": 11,
+    "pii_columns": 0,
+    "rules": 7,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 473,
+     "silver": 353,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "card",
+    "source_table": "card",
+    "bronze": "bronze.berka__card",
+    "silver": "silver.card",
+    "load_type": "watermark",
+    "primary_key": [
+     "card_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": null,
+    "quarantine_table": "quarantine.card",
+    "enabled": true,
+    "columns": 4,
+    "pii_columns": 0,
+    "rules": 2,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 574,
+     "silver": 445,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "standing_order",
+    "source_table": "standing_order",
+    "bronze": "bronze.berka__order",
+    "silver": "silver.standing_order",
+    "load_type": "watermark",
+    "primary_key": [
+     "order_id"
+    ],
+    "watermark_column": "updated_at",
+    "overlap": "00:05:00",
+    "source_filter": null,
+    "quarantine_table": "quarantine.standing_order",
+    "enabled": true,
+    "columns": 6,
+    "pii_columns": 1,
+    "rules": 2,
+    "watermark": {
+     "last_value": "2026-12-12T01:00:03+04:00",
+     "last_run_id": 3153,
+     "updated_at": "2026-12-12T01:06:15+04:00",
+     "age_minutes": 503
+    },
+    "rows": {
+     "bronze": 5017,
+     "silver": 4441,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "district",
+    "source_table": "district",
+    "bronze": "bronze.berka__district",
+    "silver": "silver.district",
+    "load_type": "full",
+    "primary_key": [
+     "district_id"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.district",
+    "enabled": true,
+    "columns": 18,
+    "pii_columns": 0,
+    "rules": 3,
+    "watermark": null,
+    "rows": {
+     "bronze": 8624,
+     "silver": 77,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   }
+  ],
+  "rules": [
+   {
+    "rule_id": "e1_p1_core_banking.T01",
+    "entity": "transaction",
+    "kind": "unique",
+    "expression": "unique(trans_id)",
+    "severity": "error",
+    "action": "fix",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p1_core_banking.T02",
+    "entity": "transaction",
+    "kind": "range",
+    "expression": "amount >= 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 3
+   },
+   {
+    "rule_id": "e1_p1_core_banking.T03",
+    "entity": "transaction",
+    "kind": "allowed",
+    "expression": "type IN ('PRIJEM', 'VYDAJ', 'VYBER')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 3
+   },
+   {
+    "rule_id": "e1_p1_core_banking.T04",
+    "entity": "transaction",
+    "kind": "reference",
+    "expression": "account_id -> silver.account.account_id",
+    "severity": "warn",
+    "action": "warn",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p1_core_banking.T05",
+    "entity": "transaction",
+    "kind": "cross_table",
+    "expression": "trans_date <= (SELECT replay_date FROM src.replay_clock WHERE id = 1)",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 4
+   },
+   {
+    "rule_id": "e1_p1_core_banking.T06",
+    "entity": "transaction",
+    "kind": "cross_column",
+    "expression": "prev_date IS NULL OR EXISTS (SELECT 1 FROM $stage o WHERE o.account_id = s.account_id AND o.balance = s.balance - s.signed_amount AND o.trans_date BETWEEN s.prev_date AND s.trans_date AND o.trans_id <> s.trans_id)",
+    "severity": "warn",
+    "action": "warn",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p1_core_banking.T07",
+    "entity": "transaction",
+    "kind": "cross_column",
+    "expression": "k_symbol IS NULL OR btrim(k_symbol) <> ''",
+    "severity": "error",
+    "action": "fix",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p1_core_banking.D01a",
+    "entity": "district",
+    "kind": "cross_column",
+    "expression": "unemp_rate_95 IS NULL OR unemp_rate_95 <> '?'",
+    "severity": "warn",
+    "action": "fix",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p1_core_banking.D01b",
+    "entity": "district",
+    "kind": "cross_column",
+    "expression": "crimes_95 IS NULL OR crimes_95 <> '?'",
+    "severity": "warn",
+    "action": "fix",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p1_core_banking.C01",
+    "entity": "client",
+    "kind": "cross_column",
+    "expression": "CASE WHEN birth_number !~ '^[0-9]{6}$' THEN false WHEN NOT (substr(birth_number, 3, 2)::int BETWEEN 1 AND 12 OR substr(birth_number, 3, 2)::int BETWEEN 51 AND 62) THEN false ELSE substr(birth_number, 5, 2)::int BETWEEN 1 AND extract(day FROM make_date(1900 + substr(birth_number, 1, 2)::int, substr(birth_number, 3, 2)::int % 50, 1) + interval '1 month - 1 day')::int END",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.A01",
+    "entity": "account",
+    "kind": "allowed",
+    "expression": "frequency IN ('POPLATEK MESICNE', 'POPLATEK TYDNE', 'POPLATEK PO OBRATU')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.P01",
+    "entity": "disposition",
+    "kind": "allowed",
+    "expression": "type IN ('OWNER', 'DISPONENT')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.L01",
+    "entity": "loan",
+    "kind": "allowed",
+    "expression": "status IN ('A', 'B', 'C', 'D')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 1
+   },
+   {
+    "rule_id": "e1_p1_core_banking.L02",
+    "entity": "loan",
+    "kind": "allowed",
+    "expression": "duration IN ('12', '24', '36', '48', '60')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.L03",
+    "entity": "loan",
+    "kind": "cross_column",
+    "expression": "amount > 0 AND payments > 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.K01",
+    "entity": "card",
+    "kind": "allowed",
+    "expression": "type IN ('junior', 'classic', 'gold')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.O01",
+    "entity": "standing_order",
+    "kind": "range",
+    "expression": "amount >= 0.01",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.transaction.type_code.allowed",
+    "entity": "transaction",
+    "kind": "allowed",
+    "expression": "type_code IN ('PRIJEM', 'VYDAJ', 'VYBER')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.transaction.amount_czk.non_negative",
+    "entity": "transaction",
+    "kind": "range",
+    "expression": "amount_czk >= 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.client.gender.allowed",
+    "entity": "client",
+    "kind": "allowed",
+    "expression": "gender IN ('F', 'M')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.loan.amount_czk.positive",
+    "entity": "loan",
+    "kind": "range",
+    "expression": "amount_czk > 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.loan.duration_months.allowed",
+    "entity": "loan",
+    "kind": "allowed",
+    "expression": "duration_months IN ('12', '24', '36', '48', '60')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.loan.payment_czk.positive",
+    "entity": "loan",
+    "kind": "range",
+    "expression": "payment_czk > 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.loan.status_code.allowed",
+    "entity": "loan",
+    "kind": "allowed",
+    "expression": "status_code IN ('A', 'B', 'C', 'D')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.card.card_type.allowed",
+    "entity": "card",
+    "kind": "allowed",
+    "expression": "card_type IN ('junior', 'classic', 'gold')",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.standing_order.amount_czk.positive",
+    "entity": "standing_order",
+    "kind": "range",
+    "expression": "amount_czk > 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p1_core_banking.district.inhabitants.positive",
+    "entity": "district",
+    "kind": "range",
+    "expression": "inhabitants > 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   }
+  ],
+  "gold": [
+   {
+    "table": "gold.dim_date",
+    "rows": 4018,
+    "estimated": false
+   },
+   {
+    "table": "gold.dim_district",
+    "rows": 78,
+    "estimated": false
+   },
+   {
+    "table": "gold.dim_client",
+    "rows": 5523,
+    "estimated": false
+   },
+   {
+    "table": "gold.dim_account",
+    "rows": 7085,
+    "estimated": false
+   },
+   {
+    "table": "gold.fact_transaction",
+    "rows": 440228,
+    "estimated": true
+   },
+   {
+    "table": "gold.fact_account_balance_daily",
+    "rows": 1284221,
+    "estimated": true
+   },
+   {
+    "table": "gold.fact_loan",
+    "rows": 353,
+    "estimated": false
+   },
+   {
+    "table": "gold.agg_account_month",
+    "rows": 61203,
+    "estimated": false
+   }
+  ],
+  "observability": {
+   "freshness_max_minutes": 15,
+   "volume_band": 0.5,
+   "null_rate": "key_columns",
+   "distribution": [
+    "amount_czk"
+   ]
+  }
+ },
+ "e1_p2_cfpb": {
+  "pipeline": {
+   "pipeline_id": "e1_p2_cfpb",
+   "version": 2,
+   "owner": "hifzan",
+   "description": "CFPB consumer complaints into silver.complaint, gold.fact_complaint and gold.agg_complaint_month",
+   "enabled": true,
+   "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
+   "applied_at": "2026-10-21T11:05:40+04:00",
+   "entities": 1,
+   "tags": [
+    "epic:e1",
+    "p2",
+    "cfpb"
+   ],
+   "last_run": {
+    "run_id": 3207,
+    "status": "running",
+    "return_code": null,
+    "started_at": "2026-12-12T09:19:54+04:00",
+    "ended_at": null,
+    "duration_ms": null
+   },
+   "runs_7d": {
+    "succeeded": 58,
+    "failed": 2,
+    "skipped": 0,
+    "running": 2
+   },
+   "rows_written_7d": 122051,
+   "rows_quarantined_7d": 174,
+   "open_quarantine": 0,
+   "stale_entities": 0,
+   "schedule": {
+    "dag_id": "e1_cfpb_daily",
+    "schedule": "0 6 * * *",
+    "timezone": "Asia/Dubai"
+   }
+  },
+  "config": {
+   "hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
+   "path": "specs/E1-uae-bank/P2-orchestration/cfpb/pipeline.yaml",
+   "yaml": "# specs/E1-uae-bank/P2-orchestration/cfpb/pipeline.yaml\n# CFPB consumer complaints: full CSV for the first load, then a daily rolling 30-day re-pull\n# from the search API (company responses fill in after publication), MERGE on complaint_id.\nversion: 2\npipeline:\n  id: e1_p2_cfpb\n  owner: hifzan\n  description: CFPB consumer complaints into silver.complaint, gold.fact_complaint and gold.agg_complaint_month\n  tags: [epic:e1, p2, cfpb]\n\nsource:\n  type: http_json\n  http:\n    base_url: https://www.consumerfinance.gov\n    rate_limit: {per_second: 2, burst: 2}\n    timeout: 60\n    headers: {User-Agent: \"e1-bank-data-platform (portfolio project)\"}\n  bulk:\n    url: https://files.consumerfinance.gov/ccdb/complaints.csv.zip\n    member: complaints.csv\n\ndefaults:\n  load_type: full\n  merge: {newer_wins_column: _src_updated_at, delete_mode: none}\n  quarantine: {threshold: 0.01, on_breach: return_code_3}\n  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}\n\nentities:\n  - name: complaint\n    source_table: complaints\n    bronze: bronze.cfpb__complaint\n    silver: silver.complaint\n    primary_key: [complaint_id]\n    dedup_order: [_src_updated_at desc]          # C01: one row per complaint_id, newest wins\n    http:\n      endpoint: /data-research/consumer-complaints/search/api/v1/\n      params: {format: json, no_aggs: \"true\", sort: created_date_desc}\n      records_path: hits.hits\n      record_path: _source\n      total_path: hits.total.value\n      pagination: {strategy: offset, page_size: 1000, offset_param: frm, limit_param: size}\n      date_slicing:\n        from_param: date_received_min\n        to_param: date_received_max\n        rolling_days: 30\n        step: 7d\n        overlap: 1d\n      dedup_keys: [complaint_id]\n      # Search API names that differ from the CSV headers (canonical: api field).\n      # Confirm on the first real pull; the drift snapshot flags anything new.\n      field_map:\n        consumer_complaint_narrative: complaint_what_happened\n        company_response_to_consumer: company_response\n        timely_response: timely\n    bulk:\n      field_map: {}                               # CSV headers, snake_cased, are the canonical names\n    columns:\n      - {source: complaint_id, target: complaint_id, type: bigint, nullable: false}\n      - {source: date_received, target: date_received, type: date, nullable: false, transform: parse_date}\n      - {source: date_sent_to_company, target: date_sent_to_company, type: date, transform: parse_date}\n      - {source: product, target: product, type: text, nullable: false, transform: blank_to_null}\n      - {source: sub_product, target: sub_product, type: text, transform: blank_to_null}\n      - {source: issue, target: issue, type: text, nullable: false, transform: blank_to_null}\n      - {source: sub_issue, target: sub_issue, type: text, transform: blank_to_null}\n      - {source: consumer_complaint_narrative, target: narrative, type: text, transform: blank_to_null, pii: true}\n      - {source: consumer_complaint_narrative, target: has_narrative, type: boolean, nullable: false, transform: not_blank}\n      - {source: company_public_response, target: company_public_response, type: text, transform: blank_to_null}\n      - {source: company, target: company_name, type: text, nullable: false, transform: blank_to_null}\n      - {source: state, target: state, type: char(2), transform: upper}\n      - {source: zip_code, target: zip_code, type: text, transform: blank_to_null}\n      - {source: tags, target: tags, type: \"text[]\", transform: split_list}\n      - {source: consumer_consent_provided, target: consent_provided, type: text, transform: blank_to_null}\n      - {source: submitted_via, target: submitted_via, type: text, nullable: false, transform: blank_to_null}\n      - {source: company_response_to_consumer, target: company_response, type: text, transform: blank_to_null}\n      - {source: timely_response, target: timely_response, type: boolean, transform: yes_no}\n      - {source: consumer_disputed, target: consumer_disputed, type: boolean, transform: yes_no}\n    checks:\n      - id: C02\n        expression: \"date_received <= ({interval_end})::date\"\n        reason: date_received is after the interval end\n\ngold:\n  - table: gold.fact_complaint\n    kind: transaction_fact\n    grain: [complaint_id]\n    ddl: sql/e1/p2/gold/ddl/001_fact_complaint.sql\n    build: sql/e1/p2/gold/refresh/fact_complaint.sql\n    depends_on: [silver.complaint]\n  - table: gold.agg_complaint_month\n    kind: aggregate\n    grain: [counterparty_sk, product, month_start]\n    ddl: sql/e1/p2/gold/ddl/002_agg_complaint_month.sql\n    build: sql/e1/p2/gold/refresh/agg_complaint_month.sql\n    depends_on: [gold.fact_complaint]\n\nalerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}\n",
+   "versions": [
+    {
+     "config_hash": "b5f5bcd60db4e52063ee0a8fff1d99ff94880add47ec1e1f7647b6fe2fcddfc1",
+     "first_run_id": 2201,
+     "first_seen": "2026-10-21T11:05:40+04:00",
+     "last_seen": "2026-12-12T09:19:54+04:00",
+     "runs": 443,
+     "current": true
+    }
+   ]
+  },
+  "entities": [
+   {
+    "entity": "complaint",
+    "source_table": "complaints",
+    "bronze": "bronze.cfpb__complaint",
+    "silver": "silver.complaint",
+    "load_type": "full",
+    "primary_key": [
+     "complaint_id"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.complaint",
+    "enabled": true,
+    "columns": 19,
+    "pii_columns": 1,
+    "rules": 1,
+    "watermark": null,
+    "rows": {
+     "bronze": 26831046,
+     "silver": 9286480,
+     "estimated": true
+    },
+    "open_quarantine": 0
+   }
+  ],
+  "rules": [
+   {
+    "rule_id": "e1_p2_cfpb.C02",
+    "entity": "complaint",
+    "kind": "cross_column",
+    "expression": "date_received <= ({interval_end})::date",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 174
+   }
+  ],
+  "gold": [],
+  "observability": {
+   "freshness_max_minutes": null,
+   "volume_band": null,
+   "null_rate": null,
+   "distribution": []
+  }
+ },
+ "e1_p2_dld": {
+  "pipeline": {
+   "pipeline_id": "e1_p2_dld",
+   "version": 2,
+   "owner": "hifzan",
+   "description": "Dubai Land Department property transactions, projects, developers and brokers",
+   "enabled": true,
+   "config_hash": "419465dfd9f0b6e5836120c80f71344cb98f9ab73bf6e9ccc5e76e433a364807",
+   "applied_at": "2026-10-27T16:12:03+04:00",
+   "entities": 3,
+   "tags": [
+    "epic:e1",
+    "p2",
+    "dld"
+   ],
+   "last_run": {
+    "run_id": 3157,
+    "status": "succeeded",
+    "return_code": 0,
+    "started_at": "2026-12-12T07:00:42+04:00",
+    "ended_at": "2026-12-12T07:00:50+04:00",
+    "duration_ms": 8006
+   },
+   "runs_7d": {
+    "succeeded": 26,
+    "failed": 1,
+    "skipped": 0,
+    "running": 0
+   },
+   "rows_written_7d": 6834,
+   "rows_quarantined_7d": 16,
+   "open_quarantine": 60,
+   "stale_entities": 0,
+   "schedule": {
+    "dag_id": "e1_dld_daily",
+    "schedule": "0 7 * * *",
+    "timezone": "Asia/Dubai"
+   }
+  },
+  "config": {
+   "hash": "419465dfd9f0b6e5836120c80f71344cb98f9ab73bf6e9ccc5e76e433a364807",
+   "path": "specs/E1-uae-bank/P2-orchestration/dld/pipeline.yaml",
+   "yaml": "# specs/E1-uae-bank/P2-orchestration/dld/pipeline.yaml\n# Dubai Land Department: transactions, projects and brokers land as CSV files in\n# data/landing/dld/<dataset>/ (one run per new file, checksum-tracked, archived after load).\n# Developers are derived from projects (sql/e1/p2/gold/refresh/dld_developer.sql).\n#\n# Column names follow the Dubai Pulse open datasets (dld_transactions-open, dld_projects-open,\n# verified on the dataset pages). e1/p2/dld_landing.py adds derived fields before bronze, so\n# raw fields stay untouched:\n#   dld_key / dld_key_is_hash   natural key, or \"h:\" + SHA-256 over declared columns when blank\n#   <date field>_iso             DD-MM-YYYY (and other DLD formats) normalised to YYYY-MM-DD\n#   is_off_plan                  \"true\"/\"false\" from reg_type_en (transactions)\n# Headers from the DLD open-data portal (\"Transaction Number\", ...) are mapped onto these names\n# by aliases in dld_landing.py (mapping unverified: confirm on first pull).\nversion: 2\npipeline:\n  id: e1_p2_dld\n  owner: hifzan\n  description: Dubai Land Department property transactions, projects, developers and brokers\n  tags: [epic:e1, p2, dld]\n\nsource:\n  type: file\n  bulk:\n    path: data/landing/dld          # landing root; each entity reads <root>/<dataset>/*.csv\n    encoding: utf-8-sig             # DLD files can carry a byte-order mark\n  http:                             # optional Dubai Pulse API path (mode=\"api\"), off by default\n    base_url: ${DUBAI_PULSE_BASE_URL:-https://api.dubaipulse.gov.ae}\n    rate_limit: {per_second: 1, burst: 1}\n    timeout: 120\n    auth:\n      kind: oauth_client_credentials\n      token_url: ${DUBAI_PULSE_TOKEN_URL:-https://api.dubaipulse.gov.ae/oauth/client_credential/accesstoken?grant_type=client_credentials}\n      client_id: ${DUBAI_PULSE_CLIENT_ID:-}\n      client_secret: ${DUBAI_PULSE_CLIENT_SECRET:-}\n\ndefaults:\n  load_type: full\n  merge: {newer_wins_column: _src_updated_at, delete_mode: none}\n  quarantine: {threshold: 0.01, on_breach: return_code_3}\n  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}\n\nentities:\n  - name: transaction\n    source_table: transactions\n    bronze: bronze.dld__transaction\n    silver: silver.property_transaction\n    primary_key: [transaction_id]\n    dedup_order: [_src_updated_at desc]          # L02: one row per transaction, latest wins\n    bulk:\n      path: data/landing/dld/transactions\n    http:                                         # Dubai Pulse API shape unverified: confirm on first pull\n      endpoint: /open/dld/dld_transactions-open-api\n      records_path: results\n      pagination: {strategy: offset, page_size: 1000, offset_param: offset, limit_param: limit}\n    columns:\n      - {source: dld_key, target: transaction_id, type: text, nullable: false}\n      - {source: dld_key_is_hash, target: is_hash_key, type: boolean, nullable: false}\n      - {source: instance_date_iso, target: instance_date, type: date, nullable: false, transform: parse_date}\n      - {source: procedure_id, target: procedure_id, type: integer}\n      - {source: procedure_name_en, target: procedure_name, type: text, transform: blank_to_null}\n      - {source: trans_group_en, target: transaction_group, type: text, nullable: false, transform: blank_to_null}\n      - {source: property_type_en, target: property_type, type: text, transform: blank_to_null}\n      - {source: property_sub_type_en, target: property_sub_type, type: text, transform: blank_to_null}\n      - {source: property_usage_en, target: property_usage, type: text, transform: blank_to_null}\n      - {source: reg_type_en, target: registration_type, type: text, transform: blank_to_null}\n      - {source: is_off_plan, target: is_off_plan, type: boolean}\n      - {source: area_id, target: area_id, type: integer}\n      - {source: area_name_en, target: area_name, type: text, transform: blank_to_null}\n      - {source: area_name_ar, target: area_name_ar, type: text, transform: blank_to_null}\n      - {source: building_name_en, target: building_name, type: text, transform: blank_to_null}\n      - {source: project_number, target: project_number, type: integer}\n      - {source: project_name_en, target: project_name, type: text, transform: blank_to_null}\n      - {source: master_project_en, target: master_project, type: text, transform: blank_to_null}\n      - {source: rooms_en, target: rooms, type: text, transform: blank_to_null}\n      - {source: has_parking, target: has_parking, type: boolean}\n      - {source: procedure_area, target: size_sqm, type: \"numeric(14,2)\", nullable: false}\n      - {source: actual_worth, target: amount_aed, type: \"numeric(18,2)\", nullable: false}\n      - {source: meter_sale_price, target: aed_per_sqm, type: \"numeric(14,2)\"}\n      - {source: no_of_parties_role_1, target: party_count_role_1, type: smallint}\n      - {source: no_of_parties_role_2, target: party_count_role_2, type: smallint}\n      - {source: no_of_parties_role_3, target: party_count_role_3, type: smallint}\n    checks:\n      - id: L01\n        expression: \"amount_aed > 0 AND size_sqm > 0\"\n        reason: amount or size is not above zero\n      - id: L03\n        action: warn\n        expression: \"aed_per_sqm IS NULL OR abs(aed_per_sqm - amount_aed / size_sqm) <= 0.01 * (amount_aed / size_sqm)\"\n        reason: meter_sale_price differs from amount over size by more than 1%\n      - id: L04\n        action: warn\n        expression: \"transaction_group IN ('Sales', 'Mortgages', 'Gifts')\"\n        reason: transaction group outside Sales, Mortgages, Gifts\n\n  - name: project\n    source_table: projects\n    bronze: bronze.dld__project\n    silver: silver.dld_project\n    primary_key: [project_number]\n    dedup_order: [_src_updated_at desc]\n    bulk:\n      path: data/landing/dld/projects\n    columns:\n      - {source: project_number, target: project_number, type: integer, nullable: false}\n      - {source: project_name, target: project_name, type: text, transform: blank_to_null}\n      - {source: developer_number, target: developer_number, type: integer, nullable: false}\n      - {source: developer_name, target: developer_name, type: text, transform: blank_to_null}\n      - {source: start_date_iso, target: start_date, type: date, transform: parse_date}\n      - {source: end_date_iso, target: end_date, type: date, transform: parse_date}\n      - {source: adoption_date_iso, target: adoption_date, type: date, transform: parse_date}\n      - {source: inspection_date_iso, target: inspection_date, type: date, transform: parse_date}\n      - {source: completion_date_iso, target: completion_date, type: date, transform: parse_date}\n      - {source: project_type, target: project_type, type: text, transform: blank_to_null}\n      - {source: project_status, target: project_status, type: text, transform: blank_to_null}\n      - {source: project_value, target: project_value_aed, type: \"numeric(18,2)\"}\n      - {source: escrow_account_number, target: escrow_account_number, type: text, transform: blank_to_null, pii: true}\n      - {source: completed, target: completed_pct, type: \"numeric(5,2)\"}\n      - {source: description, target: description, type: text, transform: blank_to_null}\n    checks:\n      - id: L05\n        expression: \"completed_pct IS NULL OR completed_pct BETWEEN 0 AND 100\"\n        reason: completed percentage outside 0 to 100\n\n  - name: broker\n    source_table: brokers\n    bronze: bronze.dld__broker\n    silver: silver.dld_broker\n    primary_key: [broker_key]\n    dedup_order: [_src_updated_at desc]\n    bulk:\n      path: data/landing/dld/brokers\n    # Every broker field name is unverified: confirm on first pull.\n    columns:\n      - {source: dld_key, target: broker_key, type: text, nullable: false}\n      - {source: dld_key_is_hash, target: is_hash_key, type: boolean, nullable: false}\n      - {source: broker_number, target: broker_number, type: integer}\n      - {source: broker_name_en, target: broker_name, type: text, nullable: false, transform: blank_to_null}\n      - {source: broker_name_ar, target: broker_name_ar, type: text, transform: blank_to_null}\n      - {source: real_estate_office_name_en, target: office_name, type: text, nullable: false, transform: blank_to_null}\n      - {source: license_start_date_iso, target: licence_start, type: date, transform: parse_date}\n      - {source: license_end_date_iso, target: licence_end, type: date, transform: parse_date}\n      - {source: phone, target: phone, type: text, transform: blank_to_null, pii: true}\n      - {source: email, target: email, type: text, transform: lower, pii: true}\n    checks:\n      - id: L06\n        action: warn\n        expression: \"licence_end IS NULL OR licence_start IS NULL OR licence_end >= licence_start\"\n        reason: licence ends before it starts\n\ngold:\n  - table: gold.fact_property_transaction\n    kind: transaction_fact\n    grain: [transaction_id]\n    ddl: sql/e1/p2/gold/ddl/030_fact_property_transaction.sql\n    build: sql/e1/p2/gold/refresh/dld_fact_property_transaction.sql\n    depends_on: [silver.property_transaction, silver.dld_project]\n  - table: gold.agg_dubai_mortgage_month\n    kind: aggregate\n    grain: [area_name, month_start]\n    ddl: sql/e1/p2/gold/ddl/031_agg_dubai_mortgage_month.sql\n    build: sql/e1/p2/gold/refresh/dld_agg_dubai_mortgage_month.sql\n    depends_on: [gold.fact_property_transaction]\n  - table: silver.dld_developer\n    kind: dimension\n    natural_key: [developer_number]\n    grain: [developer_number]\n    ddl: sql/e1/p2/gold/ddl/032_dld_developer.sql\n    build: sql/e1/p2/gold/refresh/dld_developer.sql\n    depends_on: [silver.dld_project]\n\nalerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}\n",
+   "versions": [
+    {
+     "config_hash": "419465dfd9f0b6e5836120c80f71344cb98f9ab73bf6e9ccc5e76e433a364807",
+     "first_run_id": 2201,
+     "first_seen": "2026-10-27T16:12:03+04:00",
+     "last_seen": "2026-12-12T07:00:32+04:00",
+     "runs": 478,
+     "current": true
+    }
+   ]
+  },
+  "entities": [
+   {
+    "entity": "transaction",
+    "source_table": "transactions",
+    "bronze": "bronze.dld__transaction",
+    "silver": "silver.property_transaction",
+    "load_type": "full",
+    "primary_key": [
+     "transaction_id"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.property_transaction",
+    "enabled": true,
+    "columns": 26,
+    "pii_columns": 0,
+    "rules": 3,
+    "watermark": null,
+    "rows": {
+     "bronze": 1951124,
+     "silver": 1506155,
+     "estimated": true
+    },
+    "open_quarantine": 56
+   },
+   {
+    "entity": "project",
+    "source_table": "projects",
+    "bronze": "bronze.dld__project",
+    "silver": "silver.dld_project",
+    "load_type": "full",
+    "primary_key": [
+     "project_number"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.dld_project",
+    "enabled": true,
+    "columns": 15,
+    "pii_columns": 1,
+    "rules": 1,
+    "watermark": null,
+    "rows": {
+     "bronze": 21497,
+     "silver": 2941,
+     "estimated": false
+    },
+    "open_quarantine": 4
+   },
+   {
+    "entity": "broker",
+    "source_table": "brokers",
+    "bronze": "bronze.dld__broker",
+    "silver": "silver.dld_broker",
+    "load_type": "full",
+    "primary_key": [
+     "broker_key"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.dld_broker",
+    "enabled": true,
+    "columns": 10,
+    "pii_columns": 2,
+    "rules": 1,
+    "watermark": null,
+    "rows": {
+     "bronze": 32612,
+     "silver": 9872,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   }
+  ],
+  "rules": [
+   {
+    "rule_id": "e1_p2_dld.L01",
+    "entity": "transaction",
+    "kind": "cross_column",
+    "expression": "amount_aed > 0 AND size_sqm > 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 16
+   },
+   {
+    "rule_id": "e1_p2_dld.L03",
+    "entity": "transaction",
+    "kind": "cross_column",
+    "expression": "aed_per_sqm IS NULL OR abs(aed_per_sqm - amount_aed / size_sqm) <= 0.01 * (amount_aed / size_sqm)",
+    "severity": "warn",
+    "action": "warn",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p2_dld.L04",
+    "entity": "transaction",
+    "kind": "cross_column",
+    "expression": "transaction_group IN ('Sales', 'Mortgages', 'Gifts')",
+    "severity": "warn",
+    "action": "warn",
+    "enabled": true,
+    "quarantined_7d": null
+   },
+   {
+    "rule_id": "e1_p2_dld.L05",
+    "entity": "project",
+    "kind": "cross_column",
+    "expression": "completed_pct IS NULL OR completed_pct BETWEEN 0 AND 100",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p2_dld.L06",
+    "entity": "broker",
+    "kind": "cross_column",
+    "expression": "licence_end IS NULL OR licence_start IS NULL OR licence_end >= licence_start",
+    "severity": "warn",
+    "action": "warn",
+    "enabled": true,
+    "quarantined_7d": null
+   }
+  ],
+  "gold": [],
+  "observability": {
+   "freshness_max_minutes": null,
+   "volume_band": null,
+   "null_rate": null,
+   "distribution": []
+  }
+ },
+ "e1_p2_fdic": {
+  "pipeline": {
+   "pipeline_id": "e1_p2_fdic",
+   "version": 2,
+   "owner": "hifzan",
+   "description": "FDIC institutions, financials and history into silver.bank_*, gold.bank_quarter",
+   "enabled": true,
+   "config_hash": "55dadc7a78d319b51ac08f1d6f8df37dd7cbddc501241cbaec7b33b5cf553482",
+   "applied_at": "2026-10-19T09:48:51+04:00",
+   "entities": 3,
+   "tags": [
+    "epic:e1",
+    "p2",
+    "fdic"
+   ],
+   "last_run": {
+    "run_id": 3117,
+    "status": "succeeded",
+    "return_code": 0,
+    "started_at": "2026-12-07T03:01:02+04:00",
+    "ended_at": "2026-12-07T03:01:04+04:00",
+    "duration_ms": 1904
+   },
+   "runs_7d": {
+    "succeeded": 4,
+    "failed": 0,
+    "skipped": 0,
+    "running": 0
+   },
+   "rows_written_7d": 152,
+   "rows_quarantined_7d": 0,
+   "open_quarantine": 1,
+   "stale_entities": 0,
+   "schedule": {
+    "dag_id": "e1_fdic_weekly",
+    "schedule": "0 3 * * 1",
+    "timezone": "Asia/Dubai"
+   }
+  },
+  "config": {
+   "hash": "55dadc7a78d319b51ac08f1d6f8df37dd7cbddc501241cbaec7b33b5cf553482",
+   "path": "specs/E1-uae-bank/P2-orchestration/fdic/pipeline.yaml",
+   "yaml": "# specs/E1-uae-bank/P2-orchestration/fdic/pipeline.yaml\n# FDIC BankFind Suite (https://api.fdic.gov/banks, keyless): institutions (weekly full refresh),\n# quarterly financials (one REPDTE quarter per run, filter set by e1/p2/fdic.py) and structure\n# history (mergers, name and charter changes, PROCDATE window set by e1/p2/fdic.py).\n# Responses look like {\"meta\": {\"total\": N}, \"data\": [{\"data\": {...}, \"score\": 0}]}.\n# Field names are UPPERCASE in the API; field_map renames them to lower_snake canonical names.\n# Money fields are in thousands of US dollars; silver multiplies them by 1,000.\nversion: 2\npipeline:\n  id: e1_p2_fdic\n  owner: hifzan\n  description: FDIC institutions, financials and history into silver.bank_*, gold.bank_quarter\n  tags: [epic:e1, p2, fdic]\n\nsource:\n  type: http_json\n  http:\n    base_url: https://api.fdic.gov/banks\n    params: {format: json, sort_order: ASC}\n    records_path: data\n    record_path: data\n    total_path: meta.total\n    pagination: {strategy: offset, page_size: 10000, offset_param: offset, limit_param: limit}\n    rate_limit: {per_second: 2, burst: 2}\n    timeout: 60\n    headers: {User-Agent: \"e1-bank-data-platform (portfolio project)\"}\n\ndefaults:\n  load_type: full\n  merge: {newer_wins_column: _src_updated_at, delete_mode: none}\n  quarantine: {threshold: 0.01, on_breach: return_code_3}\n  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}\n\nentities:\n  # Weekly full refresh of every institution (active and inactive).\n  - name: institution\n    source_table: institutions\n    bronze: bronze.fdic__institution\n    silver: silver.bank_institution\n    primary_key: [cert]\n    http:\n      endpoint: /institutions\n      params:\n        fields: CERT,NAME,ADDRESS,CITY,STALP,STNAME,ZIP,ACTIVE,ESTYMD,BKCLASS,OFFICES,WEBADDR,DATEUPDT\n        sort_by: CERT\n      field_map:\n        cert: CERT\n        name: NAME\n        address: ADDRESS\n        city: CITY\n        stalp: STALP\n        stname: STNAME\n        zip: ZIP\n        active: ACTIVE\n        estymd: ESTYMD\n        bkclass: BKCLASS\n        offices: OFFICES\n        webaddr: WEBADDR\n        dateupdt: DATEUPDT\n    columns:\n      - {source: cert, target: cert, type: integer, nullable: false}\n      - {source: name, target: name, type: text, nullable: false, transform: blank_to_null}\n      - {source: address, target: address, type: text, transform: blank_to_null}\n      - {source: city, target: city, type: text, transform: blank_to_null}\n      - {source: stalp, target: state_code, type: char(2), transform: upper}\n      - {source: zip, target: zip, type: text, transform: blank_to_null}\n      - {source: active, target: is_active, type: boolean, nullable: false}\n      - {source: estymd, target: established_date, type: date, transform: parse_date}\n      - {source: bkclass, target: charter_class, type: text, transform: blank_to_null}\n      - {source: offices, target: office_count, type: integer}\n      - {source: webaddr, target: website, type: text, transform: blank_to_null}\n      - {source: dateupdt, target: fdic_updated_date, type: date, transform: parse_date}\n\n  # One quarter per run: e1/p2/fdic.py adds filters=REPDTE:<YYYYMMDD> for the next quarter end.\n  - name: financials\n    source_table: financials\n    bronze: bronze.fdic__financials\n    silver: silver.bank_financials\n    primary_key: [cert, quarter_end]\n    http:\n      endpoint: /financials\n      params:\n        fields: CERT,REPDTE,ASSET,DEP,NETINC\n        sort_by: CERT\n      field_map:\n        cert: CERT\n        repdte: REPDTE\n        asset: ASSET\n        dep: DEP\n        netinc: NETINC\n    columns:\n      - {source: cert, target: cert, type: integer, nullable: false}\n      - {source: repdte, target: quarter_end, type: date, nullable: false, transform: parse_date(YYYYMMDD)}\n      - {source: asset, target: asset_usd, type: \"numeric(18,0)\", transform: scale(1000)}\n      - {source: dep, target: deposits_usd, type: \"numeric(18,0)\", transform: scale(1000)}\n      - {source: netinc, target: net_income_usd, type: \"numeric(18,0)\", transform: scale(1000)}\n    checks:\n      - id: F01\n        expression: \"quarter_end = (date_trunc('quarter', quarter_end) + interval '3 months' - interval '1 day')::date\"\n        reason: quarter_end (REPDTE) is not a quarter-end date\n      - id: F02\n        expression: \"asset_usd IS NULL OR asset_usd >= 0\"\n        reason: asset_usd is negative\n\n  # Structure-change events; e1/p2/fdic.py adds filters=PROCDATE:[<since> TO *].\n  # Acquirer/outgoing/surviving field names (ACQ_CERT, OUT_CERT, SUR_CERT) and PCERT are\n  # unverified: confirm on the first real pull (the drift snapshot lists every field seen).\n  - name: history\n    source_table: history\n    bronze: bronze.fdic__history\n    silver: silver.bank_history\n    primary_key: [event_id]\n    http:\n      endpoint: /history\n      params:\n        sort_by: PROCDATE\n      field_map:\n        cert: CERT\n        instname: INSTNAME\n        changecode: CHANGECODE\n        changecode_desc: CHANGECODE_DESC\n        effdate: EFFDATE\n        procdate: PROCDATE\n        acq_cert: ACQ_CERT\n        out_cert: OUT_CERT\n        sur_cert: SUR_CERT\n        pcert: PCERT\n    columns:\n      - {source: [cert, changecode, effdate, procdate], target: event_id, type: char(64), nullable: false, transform: sha256}\n      - {source: cert, target: cert, type: integer, nullable: false}\n      - {source: instname, target: institution_name, type: text, transform: blank_to_null}\n      - {source: changecode, target: change_code, type: text, nullable: false, transform: blank_to_null}\n      - {source: changecode_desc, target: change_description, type: text, transform: blank_to_null}\n      - {source: effdate, target: effective_date, type: date, nullable: false, transform: parse_date}\n      - {source: procdate, target: processed_date, type: date, transform: parse_date}\n      - {source: [acq_cert, pcert], target: acquirer_cert, type: integer, transform: first_present}\n      - {source: out_cert, target: outgoing_cert, type: integer}\n      - {source: [sur_cert, pcert], target: surviving_cert, type: integer, transform: first_present}\n      # Merger codes (e.g. 223 \"Merger - Without Assistance\") are only partly documented, so the\n      # flag comes from the description; tighten to a code list once confirmed.\n      - {source: changecode_desc, target: is_merger, type: boolean, nullable: false, transform: matches(merg)}\n\ngold:\n  - table: gold.bank_quarter\n    kind: periodic_snapshot\n    grain: [cert, quarter_end_date_sk]\n    ddl: sql/e1/p2/gold/ddl/020_bank_quarter.sql\n    build: sql/e1/p2/gold/refresh/bank_quarter.sql\n    depends_on: [silver.bank_financials, silver.bank_institution]\n\nalerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}\n",
+   "versions": [
+    {
+     "config_hash": "55dadc7a78d319b51ac08f1d6f8df37dd7cbddc501241cbaec7b33b5cf553482",
+     "first_run_id": 2201,
+     "first_seen": "2026-10-19T09:48:51+04:00",
+     "last_seen": "2026-12-07T03:00:12+04:00",
+     "runs": 335,
+     "current": true
+    }
+   ]
+  },
+  "entities": [
+   {
+    "entity": "institution",
+    "source_table": "institutions",
+    "bronze": "bronze.fdic__institution",
+    "silver": "silver.bank_institution",
+    "load_type": "full",
+    "primary_key": [
+     "cert"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.bank_institution",
+    "enabled": true,
+    "columns": 12,
+    "pii_columns": 0,
+    "rules": 0,
+    "watermark": null,
+    "rows": {
+     "bronze": 203385,
+     "silver": 27859,
+     "estimated": true
+    },
+    "open_quarantine": 0
+   },
+   {
+    "entity": "financials",
+    "source_table": "financials",
+    "bronze": "bronze.fdic__financials",
+    "silver": "silver.bank_financials",
+    "load_type": "full",
+    "primary_key": [
+     "cert",
+     "quarter_end"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.bank_financials",
+    "enabled": true,
+    "columns": 5,
+    "pii_columns": 0,
+    "rules": 2,
+    "watermark": null,
+    "rows": {
+     "bronze": 161589,
+     "silver": 120906,
+     "estimated": true
+    },
+    "open_quarantine": 1
+   },
+   {
+    "entity": "history",
+    "source_table": "history",
+    "bronze": "bronze.fdic__history",
+    "silver": "silver.bank_history",
+    "load_type": "full",
+    "primary_key": [
+     "event_id"
+    ],
+    "watermark_column": null,
+    "overlap": null,
+    "source_filter": null,
+    "quarantine_table": "quarantine.bank_history",
+    "enabled": true,
+    "columns": 11,
+    "pii_columns": 0,
+    "rules": 0,
+    "watermark": null,
+    "rows": {
+     "bronze": 54652,
+     "silver": 42283,
+     "estimated": false
+    },
+    "open_quarantine": 0
+   }
+  ],
+  "rules": [
+   {
+    "rule_id": "e1_p2_fdic.F01",
+    "entity": "financials",
+    "kind": "cross_column",
+    "expression": "quarter_end = (date_trunc('quarter', quarter_end) + interval '3 months' - interval '1 day')::date",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   },
+   {
+    "rule_id": "e1_p2_fdic.F02",
+    "entity": "financials",
+    "kind": "cross_column",
+    "expression": "asset_usd IS NULL OR asset_usd >= 0",
+    "severity": "error",
+    "action": "quarantine",
+    "enabled": true,
+    "quarantined_7d": 0
+   }
+  ],
+  "gold": [],
+  "observability": {
+   "freshness_max_minutes": null,
+   "volume_band": null,
+   "null_rate": null,
+   "distribution": []
+  }
+ }
+}
