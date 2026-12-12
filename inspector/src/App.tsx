@@ -5,7 +5,10 @@ import { NavLink, Route, Routes } from "react-router-dom";
 
 import { api, FIXTURES, getApiKey, setApiKey, useLoad } from "./api";
 import { Dot, TONE_COLOR } from "./components/ui";
+import Overview from "./pages/Overview";
+import Pipelines from "./pages/Pipelines";
 import Placeholder from "./pages/Placeholder";
+import Runs from "./pages/Runs";
 
 interface Screen {
   path: string;
@@ -18,19 +21,19 @@ interface Screen {
 }
 
 const SCREENS: [string, Screen[]][] = [
-  ["", [{ path: "/", title: "Overview", pr: "E1-INSP-04", what: "Runs, rows, failures, stale entities and breaches over 1, 7 or 30 days." }]],
+  ["", [{ path: "/", title: "Overview", pr: "E1-INSP-04", element: <Overview />, what: "Runs, rows, failures, stale entities and breaches over 1, 7 or 30 days." }]],
   [
     "Pipelines",
     [
       {
-        path: "/pipelines", title: "Pipelines", pr: "E1-INSP-04", what: "Every pipeline in ctl.pipeline with its last run, 7-day counts and schedule.",
+        path: "/pipelines", title: "Pipelines", pr: "E1-INSP-04", element: <Pipelines />, what: "Every pipeline in ctl.pipeline with its last run, 7-day counts and schedule.",
         children: [
           { path: "/pipelines/:id", title: "Pipeline" },
           { path: "/pipelines/:id/entities/:entity", title: "Entity" },
         ],
       },
       {
-        path: "/runs", title: "Runs", pr: "E1-INSP-04", what: "Every run, filtered by pipeline, status, mode, dates and breaches.",
+        path: "/runs", title: "Runs", pr: "E1-INSP-04", element: <Runs />, what: "Every run, filtered by pipeline, status, mode, dates and breaches.",
         children: [{ path: "/runs/:runId", title: "Run report" }],
       },
       { path: "/quarantine", title: "Quarantine", pr: "E1-INSP-06", what: "Quarantined rows by rule, with filters." },
