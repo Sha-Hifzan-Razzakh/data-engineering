@@ -359,7 +359,9 @@ for i, d in enumerate(days(BACKFILL3_FROM, BACKFILL3_TO)):
     )
     load_min = rng.uniform(6.5, 9.5)
     gold_min = rng.uniform(1.2, 2.4) if outcome in ("succeeded", "no_new_data") else 0
-    BF3_INTERVALS.append({"day": d, "status": outcome, "start": s, "load_min": load_min})
+    BF3_INTERVALS.append(
+        {"day": d, "status": outcome, "start": s, "load_min": load_min, "gold_min": gold_min}
+    )
     RUNS.append(
         new_run(
             CFPB,
@@ -1130,7 +1132,10 @@ def p2_load(r: dict[str, Any]) -> None:
         ]
         return
     if outcome == "failed":
-        clock.wait(extract_ms / 1000 if pid == DLD else rng.uniform(95, 180))
+        if r.get("dur_min"):  # a backfill interval: the run lasts as long as its interval row says
+            clock.wait(r["dur_min"] * 60 - 0.05)
+        else:
+            clock.wait(extract_ms / 1000 if pid == DLD else rng.uniform(95, 180))
         err = (
             "ParserError: Error tokenizing data. C error: Expected 26 fields in line 18233,"
             " saw 27 (data/landing/dld/transactions/transactions_2026-12-10.csv)"
@@ -2469,7 +2474,7 @@ def backfills() -> list[dict[str, Any]]:
             "status": st,
             "start": iv["start"],
             "load_min": iv.get("load_min", 0),
-            "gold_min": 0 if st == "failed" else 1.8,
+            "gold_min": iv.get("gold_min", 0),
         }
         if st == "failed":
             pl["error"] = (

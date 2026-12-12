@@ -10,8 +10,8 @@
    "failed": 2,
    "skipped": 0,
    "running": 2,
-   "rows_read": 384448,
-   "rows_written": 28928,
+   "rows_read": 385794,
+   "rows_written": 28726,
    "rows_quarantined": 36,
    "breaches": 0,
    "stale_entities": 7,
@@ -23,7 +23,7 @@
     "succeeded": 51,
     "failed": 2,
     "skipped": 0,
-    "rows_written": 28928,
+    "rows_written": 28726,
     "rows_quarantined": 36
    }
   ],
@@ -125,8 +125,8 @@
    "failed": 4,
    "skipped": 1,
    "running": 2,
-   "rows_read": 1727074,
-   "rows_written": 138517,
+   "rows_read": 1728420,
+   "rows_written": 138315,
    "rows_quarantined": 201,
    "breaches": 22,
    "stale_entities": 7,
@@ -186,7 +186,7 @@
     "succeeded": 51,
     "failed": 2,
     "skipped": 0,
-    "rows_written": 28928,
+    "rows_written": 28726,
     "rows_quarantined": 36
    }
   ],
@@ -527,8 +527,8 @@
    "failed": 4,
    "skipped": 1,
    "running": 2,
-   "rows_read": 6888145,
-   "rows_written": 593097,
+   "rows_read": 6889491,
+   "rows_written": 592895,
    "rows_quarantined": 759,
    "breaches": 26,
    "stale_entities": 7,
@@ -772,7 +772,7 @@
     "succeeded": 51,
     "failed": 2,
     "skipped": 0,
-    "rows_written": 28928,
+    "rows_written": 28726,
     "rows_quarantined": 36
    }
   ],

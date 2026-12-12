@@ -7884,7 +7884,7 @@
     "_src_updated_at": "2026-12-12T03:09:25+04:00"
    }
   ],
-  "total": 26831046,
+  "total": 26832392,
   "page": 1,
   "page_size": 25,
   "columns": [
@@ -8584,7 +8584,7 @@
     "_src_updated_at": "2026-12-12T08:45:25+04:00"
    }
   ],
-  "total": 9286480,
+  "total": 9286119,
   "page": 1,
   "page_size": 25,
   "columns": [
@@ -16074,10 +16074,10 @@
     "dep": 971747358,
     "netinc": 3597534,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "b2c44073e055ebdbaab0eedc47ee1bc71646e03f359f7aac9b7c510e659277aa",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 3541,
@@ -16086,10 +16086,10 @@
     "dep": 604513163,
     "netinc": 7949009,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "19670be593206c8280ad0be00ec3e4f2209295fc91532f05ca937a7f6346390b",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 11125,
@@ -16098,10 +16098,10 @@
     "dep": 874972944,
     "netinc": 1468357,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "960e9b14950b197cf918355e9baf713f9f0158e2c7c0d03d72a91f3deaad8937",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 16161,
@@ -16110,10 +16110,10 @@
     "dep": 1629693558,
     "netinc": 2115038,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "cd49639d6ac3b243088d7fc77b5121c3d7b4f1a84ea45e5b36caab4d177ac76e",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 234,
@@ -16122,10 +16122,10 @@
     "dep": 449524375,
     "netinc": 816095,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "62f3c9ddda90d0895f98d4b791c1affabc5aeeeb6bca4af831fae703aa30965b",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 5641,
@@ -16134,10 +16134,10 @@
     "dep": 2014714367,
     "netinc": 1947802,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "068652d4e9c4cb51c57f60b9763c53715b72997f9aa2f2e5474b0f42a23f0ebc",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 814,
@@ -16146,10 +16146,10 @@
     "dep": 2146574661,
     "netinc": 6017419,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "11907a534470f5815d24ac5fde928b7856d9160b0c370209e72fb1966a1b9761",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 3727,
@@ -16158,10 +16158,10 @@
     "dep": 1616941400,
     "netinc": 1998028,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "36527ab73add005725247f9e2b2fd70ad39dfd7a2b19ccf23daeff8fc61a0fe7",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 11311,
@@ -16170,10 +16170,10 @@
     "dep": 1021560331,
     "netinc": 2264919,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "a07d46b7fc49dd5776d5fc7f5e81b7515cb828f30af959e5351fb4f04fbfcbbb",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 16347,
@@ -16182,10 +16182,10 @@
     "dep": 2188989607,
     "netinc": 497577,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "ef11f0dadda7fd491f0f8ddf62fd31116ecba72b8e62196995e894580ad31975",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 420,
@@ -16194,10 +16194,10 @@
     "dep": 449315143,
     "netinc": 2218264,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "472f521e55c6e6188784445090b57db7b30c45b01387a33c2b0a1d8b8b3c6f2e",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 5827,
@@ -16206,10 +16206,10 @@
     "dep": 2491447552,
     "netinc": 1793339,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "22197eec864608967d46b9105dc42357c29a83dba345ee83e1019fdc8ae3e664",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 1000,
@@ -16218,10 +16218,10 @@
     "dep": 1255415305,
     "netinc": 1207543,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "66157043c59d33f6782183678a85a6fe02b4189696795d77e254aa10b09393e6",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 3913,
@@ -16230,10 +16230,10 @@
     "dep": 180291254,
     "netinc": 6010725,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "2e763e27ec14513cf5e35fbd14216295643901fb125b42f3a2ffd4490a23abd6",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 11497,
@@ -16242,10 +16242,10 @@
     "dep": 959779532,
     "netinc": 913540,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "1d7ba6cdb1731b4ecf81c3a8ae90d11edd34a0a6005b078be4095cf16f0eccae",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 16533,
@@ -16254,10 +16254,10 @@
     "dep": 647634464,
     "netinc": 3447610,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "8363e38b0e68cea4952c9de59785eeda08d6194cd3440ff96ce040fd8f0803a1",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 606,
@@ -16266,10 +16266,10 @@
     "dep": 2348912960,
     "netinc": 6474947,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "bae3e7ee17434267caa61c37fbd335668800bb35174d1919cce3be12facb3346",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 6013,
@@ -16278,10 +16278,10 @@
     "dep": 166926524,
     "netinc": 5478409,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "ea2eb81a12911c02869f1881f55bbe60cf2e093646d59a2b060d81229fe0e003",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 1186,
@@ -16290,10 +16290,10 @@
     "dep": 169785590,
     "netinc": 4269215,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "cc773e32bfc56510ff668a5eb6c7a20e8b0b4d6d2ff9f813d42341c177af2589",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 4099,
@@ -16302,10 +16302,10 @@
     "dep": 1027726685,
     "netinc": 200432,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "a3bc89e391248a83e0615860ffe09e774d910514af93f9fe1f50936e57baf7cc",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 11683,
@@ -16314,10 +16314,10 @@
     "dep": 1158654758,
     "netinc": 6516213,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "d7d01bc649892f99e3599d32a9dd514a3ce2a13043aff94662207d40d5bfd9d9",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 16719,
@@ -16326,10 +16326,10 @@
     "dep": 2223764768,
     "netinc": 1588691,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "3b893d0c11aa4ad2965b16c712aa4dbd3ff97f07c128b88c25941587d1bf26f3",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 792,
@@ -16338,10 +16338,10 @@
     "dep": 1771952869,
     "netinc": 4306251,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "a947f310a195204ff6db4c51afad4854ad9ebe53a3002ece9584c050c81b18f1",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 6199,
@@ -16350,10 +16350,10 @@
     "dep": 649875791,
     "netinc": 2444144,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "08ea6d4e605377d82236ac3fe2febaa37bdb0c0e6224feee83b18fd8927ed5dc",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    },
    {
     "cert": 1372,
@@ -16362,10 +16362,10 @@
     "dep": 774259702,
     "netinc": 4853045,
     "_run_id": 3062,
-    "_ingested_at": "2026-11-30T03:00:55+04:00",
+    "_ingested_at": "2026-11-30T03:00:56+04:00",
     "_source_ref": "e1_p2_fdic.api",
     "_row_hash": "390e34baf714dbd6f145212c5f03d5b90ed95e19fcdae4ab4691bc9978a8f98e",
-    "_src_updated_at": "2026-11-29T21:00:52+04:00"
+    "_src_updated_at": "2026-11-29T21:00:53+04:00"
    }
   ],
   "total": 161589,
@@ -16434,7 +16434,7 @@
     "deposits_usd": 2483154476000,
     "net_income_usd": 7524166000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T03:00:52+04:00"
+    "_src_updated_at": "2026-11-30T03:00:53+04:00"
    },
    {
     "cert": 3541,
@@ -16443,7 +16443,7 @@
     "deposits_usd": 1176021335000,
     "net_income_usd": 6746017000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:59:52+04:00"
+    "_src_updated_at": "2026-11-30T02:59:53+04:00"
    },
    {
     "cert": 11125,
@@ -16452,7 +16452,7 @@
     "deposits_usd": 1423469374000,
     "net_income_usd": 111936000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:58:52+04:00"
+    "_src_updated_at": "2026-11-30T02:58:53+04:00"
    },
    {
     "cert": 16161,
@@ -16461,7 +16461,7 @@
     "deposits_usd": 451752413000,
     "net_income_usd": 5662800000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:57:52+04:00"
+    "_src_updated_at": "2026-11-30T02:57:53+04:00"
    },
    {
     "cert": 234,
@@ -16470,7 +16470,7 @@
     "deposits_usd": 510221668000,
     "net_income_usd": 4944818000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:56:52+04:00"
+    "_src_updated_at": "2026-11-30T02:56:53+04:00"
    },
    {
     "cert": 5641,
@@ -16479,7 +16479,7 @@
     "deposits_usd": 1975344629000,
     "net_income_usd": 2783164000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:55:52+04:00"
+    "_src_updated_at": "2026-11-30T02:55:53+04:00"
    },
    {
     "cert": 814,
@@ -16488,7 +16488,7 @@
     "deposits_usd": 1245476922000,
     "net_income_usd": 1935385000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:54:52+04:00"
+    "_src_updated_at": "2026-11-30T02:54:53+04:00"
    },
    {
     "cert": 3727,
@@ -16497,7 +16497,7 @@
     "deposits_usd": 2394984774000,
     "net_income_usd": 4017360000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:53:52+04:00"
+    "_src_updated_at": "2026-11-30T02:53:53+04:00"
    },
    {
     "cert": 11311,
@@ -16506,7 +16506,7 @@
     "deposits_usd": 1493333875000,
     "net_income_usd": 7606692000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:52:52+04:00"
+    "_src_updated_at": "2026-11-30T02:52:53+04:00"
    },
    {
     "cert": 16347,
@@ -16515,7 +16515,7 @@
     "deposits_usd": 32024252000,
     "net_income_usd": 1548808000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:51:52+04:00"
+    "_src_updated_at": "2026-11-30T02:51:53+04:00"
    },
    {
     "cert": 420,
@@ -16524,7 +16524,7 @@
     "deposits_usd": 1716156858000,
     "net_income_usd": 6452394000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:50:52+04:00"
+    "_src_updated_at": "2026-11-30T02:50:53+04:00"
    },
    {
     "cert": 5827,
@@ -16533,7 +16533,7 @@
     "deposits_usd": 572917222000,
     "net_income_usd": 2876620000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:49:52+04:00"
+    "_src_updated_at": "2026-11-30T02:49:53+04:00"
    },
    {
     "cert": 1000,
@@ -16542,7 +16542,7 @@
     "deposits_usd": 2877310684000,
     "net_income_usd": 8831571000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:48:52+04:00"
+    "_src_updated_at": "2026-11-30T02:48:53+04:00"
    },
    {
     "cert": 3913,
@@ -16551,7 +16551,7 @@
     "deposits_usd": 1657706182000,
     "net_income_usd": 7328810000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:47:52+04:00"
+    "_src_updated_at": "2026-11-30T02:47:53+04:00"
    },
    {
     "cert": 11497,
@@ -16560,7 +16560,7 @@
     "deposits_usd": 2578545145000,
     "net_income_usd": 4738521000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:46:52+04:00"
+    "_src_updated_at": "2026-11-30T02:46:53+04:00"
    },
    {
     "cert": 16533,
@@ -16569,7 +16569,7 @@
     "deposits_usd": 1821514557000,
     "net_income_usd": 3420998000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:45:52+04:00"
+    "_src_updated_at": "2026-11-30T02:45:53+04:00"
    },
    {
     "cert": 606,
@@ -16578,7 +16578,7 @@
     "deposits_usd": 2664531958000,
     "net_income_usd": 2758282000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:44:52+04:00"
+    "_src_updated_at": "2026-11-30T02:44:53+04:00"
    },
    {
     "cert": 6013,
@@ -16587,7 +16587,7 @@
     "deposits_usd": 850517501000,
     "net_income_usd": 4746743000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:43:52+04:00"
+    "_src_updated_at": "2026-11-30T02:43:53+04:00"
    },
    {
     "cert": 1186,
@@ -16596,7 +16596,7 @@
     "deposits_usd": 2897644925000,
     "net_income_usd": 4729882000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:42:52+04:00"
+    "_src_updated_at": "2026-11-30T02:42:53+04:00"
    },
    {
     "cert": 4099,
@@ -16605,7 +16605,7 @@
     "deposits_usd": 1575727751000,
     "net_income_usd": 8141671000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:41:52+04:00"
+    "_src_updated_at": "2026-11-30T02:41:53+04:00"
    },
    {
     "cert": 11683,
@@ -16614,7 +16614,7 @@
     "deposits_usd": 1459838131000,
     "net_income_usd": 8201809000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:40:52+04:00"
+    "_src_updated_at": "2026-11-30T02:40:53+04:00"
    },
    {
     "cert": 16719,
@@ -16623,7 +16623,7 @@
     "deposits_usd": 2678186991000,
     "net_income_usd": 6971418000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:39:52+04:00"
+    "_src_updated_at": "2026-11-30T02:39:53+04:00"
    },
    {
     "cert": 792,
@@ -16632,7 +16632,7 @@
     "deposits_usd": 2895783807000,
     "net_income_usd": 188002000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:38:52+04:00"
+    "_src_updated_at": "2026-11-30T02:38:53+04:00"
    },
    {
     "cert": 6199,
@@ -16641,7 +16641,7 @@
     "deposits_usd": 1511892097000,
     "net_income_usd": 4906135000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:37:52+04:00"
+    "_src_updated_at": "2026-11-30T02:37:53+04:00"
    },
    {
     "cert": 1372,
@@ -16650,7 +16650,7 @@
     "deposits_usd": 1140181659000,
     "net_income_usd": 4069896000,
     "_run_id": 3062,
-    "_src_updated_at": "2026-11-30T02:36:52+04:00"
+    "_src_updated_at": "2026-11-30T02:36:53+04:00"
    }
   ],
   "total": 120906,
@@ -16706,7 +16706,7 @@
     ],
     "status": "open",
     "run_id": 3062,
-    "quarantined_at": "2026-11-30T03:01:01+04:00",
+    "quarantined_at": "2026-11-30T03:01:02+04:00",
     "resolved_run_id": null,
     "cert": 34561,
     "repdte": "20260930",

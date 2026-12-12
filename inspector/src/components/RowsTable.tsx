@@ -16,7 +16,11 @@ function cell(v: unknown, col: RowColumn): ReactNode {
   if (Array.isArray(v)) return v.join(", ");
   if (typeof v === "boolean") return v ? "true" : "false";
   if (col.name === "_row_hash" && typeof v === "string") return <code title={v}>{shortHash(v, 12)}</code>;
-  if (typeof v === "number") return v.toLocaleString("en-US", { maximumFractionDigits: 6, useGrouping: !/_id$|^cert$/.test(col.name) });
+  if (typeof v === "number") {
+    const scale = col.type.match(/numeric\(\d+,\s*(\d+)\)/);
+    const digits = scale ? Number(scale[1]) : undefined;
+    return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits ?? 6, useGrouping: !/_id$|^cert$/.test(col.name) });
+  }
   const s = String(v);
   return s.length > 40 ? <span title={s}>{s.slice(0, 38)}…</span> : s;
 }
