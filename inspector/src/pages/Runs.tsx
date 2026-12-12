@@ -23,9 +23,9 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
   }
   cols.push(
     {
-      key: "status", label: "Status", nowrap: true, render: (r) => (
+      key: "status", label: "Status", render: (r) => (
         <>
-          <StatusChip status={r.status} /> <span title={rcText(r.return_code)}><RcChip rc={r.return_code} /></span>
+          <span className="nowrap"><StatusChip status={r.status} /> <span title={rcText(r.return_code)}><RcChip rc={r.return_code} /></span></span>
           {r.status === "succeeded" && r.failed_step && <span className="cell-sub" title="params.failed_step from an earlier attempt">recovered from {r.failed_step}</span>}
           {r.status === "failed" && r.failed_step && <span className="cell-sub">at {r.failed_step}</span>}
         </>
@@ -44,14 +44,14 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
         </>
       ),
     },
-    { key: "rows", label: "Rows read → written", align: "right", render: (r) => <>{fmtInt(r.rows_read)} → {fmtInt(r.rows_written)}</> },
+    { key: "rows", label: "Read → written", align: "right", render: (r) => <>{fmtInt(r.rows_read)} → {fmtInt(r.rows_written)}</> },
     { key: "rows_quarantined", label: "Quarantined", align: "right", render: (r) => (r.rows_quarantined ? <span className="s-warn">{fmtInt(r.rows_quarantined)}</span> : fmtInt(r.rows_quarantined)) },
     { key: "breaches", label: "Breaches", align: "right", render: (r) => (r.breaches ? <span className="s-warn">{r.breaches}</span> : fmtInt(r.breaches)) },
     {
       key: "config", label: "Config", nowrap: true, render: (r) => (
         <>
           <code title={r.config_hash}>{shortHash(r.config_hash)}</code>
-          {r.config_changed && <> <Badge tone="warn" title="This run's config hash differs from the previous run of the pipeline">changed</Badge></>}
+          {r.config_changed && <span className="cell-sub"><Badge tone="warn" title="This run's config hash differs from the previous run of the pipeline">changed</Badge></span>}
         </>
       ),
     },

@@ -31,7 +31,7 @@ function stepsState(r: Report): SectionState {
   return r.steps.some((s) => s.status === "skipped") ? "warning" : "ok";
 }
 function entitiesState(r: Report): SectionState {
-  if (!r.entities.length) return "not recorded";
+  if (!r.entities.length || r.entities.every((e) => !e.reconciliation.length)) return "not recorded";
   const checks = r.entities.flatMap((e) => e.reconciliation.map((c) => c.matches_source));
   if (checks.some((c) => c === false)) return "failed";
   return r.entities.some((e) => (e.quarantined ?? 0) > 0) ? "warning" : "ok";
@@ -92,7 +92,7 @@ function Steps({ r }: { r: Report }) {
     <>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 4 }}>
         <span className="muted" style={{ fontSize: 13 }}>
-          {r.steps.length} rows in <code>ctl.step_log</code>
+          {r.steps.length} row{r.steps.length === 1 ? "" : "s"} in <code>ctl.step_log</code>
           {multi && <> across {new Set(groups.values()).size} attempts (a <code>lock</code> row starts each)</>}. Times are {tzOf(r.run.started_at)}.
         </span>
         {rules.length > 0 && (

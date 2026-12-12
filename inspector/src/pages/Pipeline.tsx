@@ -113,7 +113,7 @@ function Entities({ d }: { d: PipelineDetail }) {
 }
 
 /** "e1_p1_core_banking.transaction.amount_czk.non_negative" -> "amount_czk.non_negative" (entity shown under it). */
-function ruleLabel(ruleId: string, entity: string): string {
+export function ruleLabel(ruleId: string, entity: string): string {
   const short = shortRule(ruleId);
   return short.startsWith(`${entity}.`) ? short.slice(entity.length + 1) : short;
 }
