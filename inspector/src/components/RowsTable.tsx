@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import type { RowColumn, RowsPage } from "../types";
 import { DataTable, type Column } from "./DataTable";
-import { shortHash } from "./format";
+import { shortHash, shortRule } from "./format";
 import { Badge } from "./ui";
 
 export const MASK = "•••";
@@ -16,27 +16,30 @@ function cell(v: unknown, col: RowColumn): ReactNode {
   if (Array.isArray(v)) return v.join(", ");
   if (typeof v === "boolean") return v ? "true" : "false";
   if (col.name === "_row_hash" && typeof v === "string") return <code title={v}>{shortHash(v, 12)}</code>;
+  if (col.name === "rule_id" && typeof v === "string") return <code title={v}>{shortRule(v)}</code>;
   if (typeof v === "number") {
     const scale = col.type.match(/numeric\(\d+,\s*(\d+)\)/);
     const digits = scale ? Number(scale[1]) : undefined;
     return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits ?? 6, useGrouping: !/_id$|^cert$/.test(col.name) });
   }
   const s = String(v);
-  return s.length > 40 ? <span title={s}>{s.slice(0, 38)}…</span> : s;
+  return s.length > 32 ? <span title={s}>{s.slice(0, 30)}…</span> : s;
 }
 
-export function RowsTable({ page, onPage, urlKey, maxDefault = 9 }: {
+export function RowsTable({ page, onPage, urlKey, maxDefault = 7 }: {
   page: RowsPage;
   onPage: (page: number) => void;
   urlKey?: string;
   maxDefault?: number;
 }) {
   let business = 0;
+  // quarantine rows carry their own columns first: show fewer of the batch's columns by default
+  const limit = page.columns.some((c) => c.name === "quarantine_id") ? Math.min(maxDefault, 4) : maxDefault;
   const columns: Column<Record<string, unknown>>[] = page.columns.map((c) => {
     const engine = ENGINE_COLS.has(c.name);
     // PII columns always start visible (so the masking shows); other business columns after `maxDefault` start hidden
     const keep = c.pii || ["quarantine_id", "rule_id", "reason", "status", "run_id"].includes(c.name);
-    const optional = engine || (!keep && ++business > maxDefault);
+    const optional = engine || (!keep && ++business > limit);
     return {
       key: c.name,
       label: c.name,
