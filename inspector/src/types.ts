@@ -3,7 +3,9 @@
 // "not_recorded" where the screen has to explain it. Times are ISO 8601 with offset; durations are *_ms.
 
 export type RunStatus = "running" | "succeeded" | "failed" | "skipped";
-export type RunMode = "incremental" | "backfill" | "rebuild";
+/** Free text as the run's params record it: incremental, backfill, rebuild, skipped, reprocess, api, files, or null. */
+export type RunMode = string;
+export const KNOWN_MODES = ["incremental", "backfill", "rebuild", "skipped", "reprocess", "api", "files"];
 export type QuarantineStatus = "open" | "resolved" | "discarded";
 export type IntervalStatus = "pending" | "running" | "succeeded" | "no_new_data" | "failed";
 export type BackfillStatus = "planned" | "running" | "succeeded" | "partial" | "failed";
@@ -127,12 +129,12 @@ export interface PipelineRow {
   config_hash: string;
   applied_at: string;
   entities: number;
-  tags: string[];
+  tags: string[] | null;
   last_run: LastRun | null;
   runs_7d: RunCounts;
   rows_written_7d: number;
   rows_quarantined_7d: number;
-  open_quarantine: number;
+  open_quarantine: number | null;
   stale_entities: number;
   schedule: ScheduleRef | null;
 }
@@ -147,7 +149,10 @@ export interface ConfigVersion {
 }
 
 export interface PipelineConfig {
+  /** the config hash applied to ctl.pipeline */
   hash: string;
+  /** hash of the pipeline.yaml on disk now; differs from `hash` when the file changed since it was applied */
+  file_hash?: string | null;
   path: string | null;
   yaml: string | null;
   versions: ConfigVersion[];
@@ -219,7 +224,7 @@ export interface RunRow {
   pipeline_id: string;
   status: RunStatus;
   return_code: number | null;
-  mode: RunMode;
+  mode: RunMode | null;
   started_at: string;
   ended_at: string | null;
   duration_ms: number | null;
@@ -238,7 +243,7 @@ export interface RunRow {
 export type RunFilters = {
   pipeline_id?: string;
   status?: RunStatus;
-  mode?: RunMode;
+  mode?: string;
   date_from?: string;
   date_to?: string;
   has_breach?: boolean;
@@ -270,6 +275,8 @@ export interface Reconciliation {
   row_count: number;
   amount_total: string | null;
   matches_source: boolean | null;
+  /** which check wrote the row: the entity, or "<entity>:gold" for the gold reconciliation */
+  check?: string | null;
 }
 
 export interface Window {
@@ -283,7 +290,7 @@ export interface RunEntity {
   quarantined: number | null;
   reconciliation: Reconciliation[];
   window: Window | null;
-  window_note?: string;
+  window_note?: string | null;
   watermark_after: string | null;
 }
 
@@ -308,6 +315,7 @@ export interface RunObservation {
   expected_low: number | null;
   expected_high: number | null;
   breached: boolean;
+  observed_at?: string | null;
   history: HistoryPoint[];
 }
 
@@ -329,6 +337,9 @@ export interface RowColumn {
 export interface RowsPage extends Paged<Record<string, unknown>> {
   columns: RowColumn[];
   pii_masked: boolean;
+  /** the table the rows come from, and whether `total` is a pg_class estimate */
+  table?: string | null;
+  estimated?: boolean;
 }
 
 // ------------------------------------------------------------------ GET /pipelines/{id}/entities/{entity}
@@ -387,7 +398,7 @@ export interface EntityDetail {
   layers: EntityLayer[];
   watermark_history: WatermarkStep[];
   observations: ObservationSeries[];
-  quarantine: QuarantineCounts & { by_rule: (QuarantineCounts & { rule_id: string })[] };
+  quarantine: QuarantineCounts & { by_rule: (QuarantineCounts & { rule_id: string; oldest_open_at?: string | null })[] };
 }
 
 // ------------------------------------------------------------------ GET /quarantine, /quarantine/summary
@@ -395,7 +406,8 @@ export interface QuarantineRow {
   pipeline_id: string;
   entity: string;
   table: string;
-  quarantine_id: number;
+  /** null for P2 quarantine tables (they have no id column) */
+  quarantine_id: number | null;
   rule_id: string | null;
   failed_rules: string[];
   status: QuarantineStatus;
@@ -432,6 +444,9 @@ export interface Backfill {
   intervals_succeeded: number;
   intervals_failed: number;
   duplicate_keys: number | null;
+  timezone?: string | null;
+  max_parallel?: number | null;
+  notes?: string | null;
   counts: Record<IntervalStatus, number>;
 }
 
@@ -461,9 +476,11 @@ export interface ScheduleTask {
 export interface Schedule {
   dag_id: string;
   description: string | null;
+  /** null for asset-triggered DAGs (see schedule_assets) */
   schedule: string | null;
+  schedule_assets?: string[] | null;
   timezone: string | null;
-  tags: string[];
+  tags: string[] | null;
   tasks: ScheduleTask[];
   pipelines: string[];
 }
