@@ -46,7 +46,7 @@ export function BackfillList() {
                 empty="No backfills (or ctl.backfill does not exist yet)."
                 columns={[
                   { key: "id", label: "Backfill", sort: (b) => b.backfill_id, render: (b) => <><Link to={`/backfills/${b.backfill_id}`} onClick={(e) => e.stopPropagation()}>#{b.backfill_id}</Link><span className="cell-sub"><code>{b.dag_id}</code></span></> },
-                  { key: "range", label: "Range", nowrap: true, render: (b) => <>{fmtDate(b.from_date, true)} → {fmtDate(b.to_date, true)}<span className="cell-sub">{b.intervals_total} intervals{b.notes ? ` · ${b.notes}` : ""}</span></> },
+                  { key: "range", label: "Range", render: (b) => <><span className="nowrap">{fmtDate(b.from_date, true)} → {fmtDate(b.to_date, true)}</span><span className="cell-sub">{b.intervals_total} intervals{b.notes ? ` · ${b.notes}` : ""}</span></> },
                   { key: "status", label: "Status", render: (b) => <StatusChip status={b.status} /> },
                   { key: "progress", label: "Progress", render: progress },
                   { key: "counts", label: "Failed · running · pending", render: (b) => (
