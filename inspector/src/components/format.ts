@@ -18,8 +18,13 @@ export function fmtCompact(v: number | null | undefined): string {
 }
 
 /** A number as it was measured: integers stay integers, others get up to `digits` decimals. */
-export function fmtNum(v: number | null | undefined, digits = 2): string {
-  if (v == null) return DASH;
+export function fmtNum(v: number | string | null | undefined, digits = 2): string {
+  if (v == null || v === "") return DASH;
+  if (typeof v === "string") {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return v;
+    v = n;
+  }
   if (Number.isInteger(v)) return fmtInt(v);
   const a = Math.abs(v);
   if (a >= 1000) return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -50,14 +55,23 @@ export function fmtAge(minutes: number | null | undefined): string {
   return `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
-interface Parts { y: string; mo: number; d: number; time: string; off: string }
+/** Every time is shown in the pipelines' own timezone (the DAGs run on Asia/Dubai), whatever offset the API used. */
+export const DISPLAY_TZ = "Asia/Dubai";
+const PARTS = new Intl.DateTimeFormat("en-GB", {
+  timeZone: DISPLAY_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+interface Parts { y: string; mo: number; d: number; time: string }
 function parts(iso: string): Parts | null {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/);
-  if (!m) return null;
-  return { y: m[1], mo: Number(m[2]), d: Number(m[3]), time: m[4] ?? "", off: m[5] ?? "" };
+  const dateOnly = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) return { y: dateOnly[1], mo: Number(dateOnly[2]), d: Number(dateOnly[3]), time: "" };
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  const p = Object.fromEntries(PARTS.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  return { y: p.year, mo: Number(p.month), d: Number(p.day), time: `${p.hour}:${p.minute}:${p.second}` };
 }
 
-/** "12 Dec 01:00:02" (seconds kept: runs are short). */
+/** "12 Dec 01:00:02" in Dubai time (seconds kept: runs are short). */
 export function fmtTime(iso: string | null | undefined, opts: { seconds?: boolean; year?: boolean } = {}): string {
   if (!iso) return DASH;
   const p = parts(iso);
@@ -77,14 +91,18 @@ export function fmtDate(iso: string | null | undefined, year = false): string {
   return p ? `${p.d} ${MONTHS[p.mo - 1]}${year ? ` ${p.y}` : ""}` : iso;
 }
 
+/** The calendar day of a time in Dubai, as YYYY-MM-DD (for date filters). */
+export function dayOf(iso: string | null | undefined): string {
+  const p = iso ? parts(iso) : null;
+  return p ? `${p.y}-${String(p.mo).padStart(2, "0")}-${String(p.d).padStart(2, "0")}` : "";
+}
+
 export function fmtDay(day: string): string {
   return fmtDate(day);
 }
 
-export function tzOf(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const p = parts(iso);
-  return p?.off === "+04:00" ? "Dubai time (+04:00)" : p?.off ? `UTC${p.off}` : "";
+export function tzOf(_iso?: string | null): string {
+  return "Dubai time (Asia/Dubai, +04:00)";
 }
 
 export function shortHash(h: string | null | undefined, n = 8): string {

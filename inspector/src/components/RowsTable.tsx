@@ -56,6 +56,7 @@ export function RowsTable({ page, onPage, urlKey, maxDefault = 7 }: {
       <div className="row" style={{ marginBottom: 6, fontSize: 12 }}>
         {page.pii_masked ? <Badge title="INSPECT_SHOW_PII is false on the API">PII masked as {MASK}</Badge> : <Badge tone="warn">PII shown (INSPECT_SHOW_PII=true)</Badge>}
         <span className="muted">{page.columns.filter((c) => c.pii).map((c) => c.name).join(", ") || "no PII columns"}</span>
+        {page.table && <span className="muted" style={{ marginLeft: "auto" }}>from <code>{page.table}</code>{page.estimated ? " · total estimated (pg_class)" : ""}</span>}
       </div>
       <DataTable
         className="data-rows"

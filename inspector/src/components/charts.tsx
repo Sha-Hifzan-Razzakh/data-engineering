@@ -75,9 +75,10 @@ export function StackedBars({ days, keys, colors, label = (d) => d.slice(5), fmt
   height?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const w = 640, h = height, pad = 40, top = 16;
+  const w = 640, h = height, pad = 40, topPad = 16;
   const totals = days.map((d) => keys.reduce((s, k) => s + (d.counts[k] ?? 0), 0));
-  const max = niceMax(Math.max(1, ...totals));
+  const top = niceMax(Math.max(1, ...totals));
+  const max = top % 2 && Number.isInteger(top) ? top + 1 : top; // counts: keep the middle tick a whole number
   const slot = (w - pad - 8) / Math.max(1, days.length);
   const bw = Math.max(3, Math.min(34, slot - 4));
   const every = labelEvery(days.length);
@@ -85,7 +86,7 @@ export function StackedBars({ days, keys, colors, label = (d) => d.slice(5), fmt
   return (
     <div style={{ position: "relative" }} onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${w} ${h + 18}`} className="svg-chart" role="img" aria-label={`Stacked bars per day: ${keys.join(", ")}`}>
-        <YAxis max={max} w={w} pad={pad} h={h} top={top} fmt={fmt} />
+        <YAxis max={max} w={w} pad={pad} h={h} top={topPad} fmt={fmt} />
         {days.map((d, i) => {
           let y = h;
           const x = pad + i * slot + (slot - bw) / 2;
@@ -94,7 +95,7 @@ export function StackedBars({ days, keys, colors, label = (d) => d.slice(5), fmt
             <g key={d.day}>
               {shown.map((k, si) => {
                 const v = d.counts[k] ?? 0;
-                const bh = Math.max(1, (v / max) * (h - top));
+                const bh = Math.max(1, (v / max) * (h - topPad));
                 y -= bh;
                 const gap = si < shown.length - 1 ? 2 : 0; // surface gap above every segment but the top one
                 return (
@@ -212,7 +213,10 @@ function timeScale(bars: WaterfallBar[]) {
   }
   const gapW = 0.05;
   const gaps = busy.length - 1;
-  const busyTotal = busy.reduce((n, [s, e]) => n + (e - s), 0) || 1;
+  // each busy stretch gets its share of the time plus a floor, so stretches of instant steps stay visible
+  const raw = busy.reduce((n, [s, e]) => n + (e - s), 0);
+  const floor = raw / (2 * busy.length) + 1;
+  const busyTotal = raw + floor * busy.length;
   const width = 1 - gaps * gapW;
   const segs: { t0: number; t1: number; p0: number; p1: number; gap: boolean }[] = [];
   let p = 0;
@@ -222,7 +226,7 @@ function timeScale(bars: WaterfallBar[]) {
       segs.push({ t0: prev, t1: s, p0: p, p1: p + gapW, gap: true });
       p += gapW;
     }
-    const w = ((e - s) / busyTotal) * width;
+    const w = ((e - s + floor) / busyTotal) * width;
     segs.push({ t0: s, t1: e, p0: p, p1: p + w, gap: false });
     p += w;
   });
@@ -237,11 +241,13 @@ function timeScale(bars: WaterfallBar[]) {
 export function Waterfall({ bars, onPick, picked }: { bars: WaterfallBar[]; onPick?: (key: string) => void; picked?: string | null }) {
   if (!bars.length) return null;
   const { t0, t1, pos, segs } = timeScale(bars);
-  const ticks: { at: number; text: string; gap?: boolean }[] = [{ at: 0, text: "start" }];
-  for (const g of segs.filter((x) => x.gap)) {
-    ticks.push({ at: ((g.p0 + g.p1) / 2) * 100, text: `⋯ ${fmtDuration(g.t1 - g.t0)} idle ⋯`, gap: true });
-  }
-  ticks.push({ at: 100, text: `+${fmtDuration(t1 - t0)}` });
+  const gapTicks = segs.filter((x) => x.gap).map((g) => ({ at: ((g.p0 + g.p1) / 2) * 100, text: `⋯ ${fmtDuration(g.t1 - g.t0)} idle ⋯`, gap: true }));
+  // keep labels apart: idle-gap labels win over the start and end labels when they would collide
+  const ticks: { at: number; text: string; gap?: boolean }[] = [
+    ...(gapTicks.some((g) => g.at < 18) ? [] : [{ at: 0, text: "start" }]),
+    ...gapTicks,
+    ...(gapTicks.some((g) => g.at > 82) ? [] : [{ at: 100, text: `+${fmtDuration(t1 - t0)}` }]),
+  ];
   let lastGroup: string | undefined;
   return (
     <div className="wf" role="table" aria-label="Steps by time">
