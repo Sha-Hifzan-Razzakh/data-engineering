@@ -10,7 +10,10 @@ export default defineConfig({
   build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   server: {
     port: 5173,
-    proxy: { "/api": { target: "http://localhost:8090", changeOrigin: true } },
+    proxy: {
+      "/api": { target: "http://localhost:8090", changeOrigin: true },
+      "/health": { target: "http://localhost:8090", changeOrigin: true },
+    },
   },
   preview: { port: 4173 },
 });

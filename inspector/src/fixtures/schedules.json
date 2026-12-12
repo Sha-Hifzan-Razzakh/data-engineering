@@ -26,7 +26,8 @@
    ],
    "pipelines": [
     "e1_p1_core_banking"
-   ]
+   ],
+   "schedule_assets": null
   },
   {
    "dag_id": "e1_cfpb_daily",
@@ -54,7 +55,8 @@
    ],
    "pipelines": [
     "e1_p2_cfpb"
-   ]
+   ],
+   "schedule_assets": null
   },
   {
    "dag_id": "e1_dld_daily",
@@ -82,7 +84,8 @@
    ],
    "pipelines": [
     "e1_p2_dld"
-   ]
+   ],
+   "schedule_assets": null
   },
   {
    "dag_id": "e1_ecb_rates",
@@ -102,7 +105,8 @@
      "depends_on": []
     }
    ],
-   "pipelines": []
+   "pipelines": [],
+   "schedule_assets": null
   },
   {
    "dag_id": "e1_fdic_weekly",
@@ -137,7 +141,8 @@
    ],
    "pipelines": [
     "e1_p2_fdic"
-   ]
+   ],
+   "schedule_assets": null
   },
   {
    "dag_id": "e1_gold_daily",
@@ -171,7 +176,11 @@
      ]
     }
    ],
-   "pipelines": []
+   "pipelines": [],
+   "schedule_assets": [
+    "e1/silver/berka",
+    "e1/silver/fx_rate_daily"
+   ]
   }
  ]
 }

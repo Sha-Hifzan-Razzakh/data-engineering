@@ -120,7 +120,15 @@ export type QuarantineFilters = {
 };
 
 export const api = {
-  health: () => get<Health>("/health"),
+  /** GET /health at the server root: no API key needed (also answered at /api/v1/inspect/health). */
+  health: async (): Promise<Health> => {
+    if (FIXTURES) return get<Health>("/health");
+    const res = await fetch("/health", { headers: { Accept: "application/json" } }).catch(() => null);
+    if (!res) throw new ApiError(0, "NETWORK", "Could not reach the API.");
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) throw new ApiError(res.status, body?.error?.code ?? `HTTP_${res.status}`, body?.error?.message ?? res.statusText);
+    return body as Health;
+  },
   overview: (days: number) => get<Overview>("/overview", { days }),
   pipelines: () => get<{ items: PipelineRow[] }>("/pipelines"),
   pipeline: (id: string) => get<PipelineDetail>(`/pipelines/${enc(id)}`),

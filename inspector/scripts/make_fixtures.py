@@ -564,10 +564,13 @@ def band(history: list[float], frac: float) -> tuple[float | None, float | None]
 
 
 QSEQ: dict[str, int] = defaultdict(lambda: 0)
+P1_QUARANTINE_TABLES = {e["quarantine_table"] for e in PIPES["e1_p1_core_banking"].entities}
 QSEQ_START = {"quarantine.transaction": 1_180, "quarantine.loan": 6, "quarantine.complaint": 22_410}
 
 
-def next_qid(table: str) -> int:
+def next_qid(table: str) -> int | None:
+    if table not in P1_QUARANTINE_TABLES:
+        return None  # P2 quarantine tables have no id column (the API returns null)
     QSEQ[table] += 1
     return QSEQ_START.get(table, 40) + QSEQ[table]
 
@@ -726,6 +729,8 @@ def p1_run(r: dict[str, Any]) -> None:
                 if kind != "p1_backfill":
                     windows[ent] = iso(high)
                 win_pairs[ent] = (low, high)
+            elif kind != "p1_backfill":
+                windows[ent] = None  # the engine records full loads with no window high
         r["rows_read"] = sum(counts.values())
         r["rows_written"] = sum(counts.values())
         params["extracted"] = True
@@ -990,9 +995,11 @@ def p1_run(r: dict[str, Any]) -> None:
                 message=f"rows {rows}",
             )
         if r["mode"] == "incremental":
-            moved = len(windows)
+            moved = sum(1 for v in windows.values() if v is not None)
             clock.step("watermark", 6, rows=moved, message=f"{moved} entities advanced")
             for ent, high in windows.items():
+                if high is None:
+                    continue
                 prev = p1_state["wm"][ent]
                 WM_HISTORY[(pid, ent)].append(
                     {
@@ -1660,6 +1667,24 @@ META = [
 ]
 
 
+def as_api_value(v: Any, col_type: str) -> Any:
+    """psycopg returns numeric as Decimal and the API sends it as a string ("1000.00")."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and col_type.startswith("numeric"):
+        scale = int(col_type.split(",")[1].rstrip(")")) if "," in col_type else 2
+        return f"{v:.{scale}f}"
+    return v
+
+
+def finish_page(page: dict[str, Any], table: str | None, estimated: bool) -> dict[str, Any]:
+    types = {c["name"]: c["type"] for c in page["columns"]}
+    page["items"] = [
+        {k: as_api_value(v, types.get(k, "text")) for k, v in row.items()} for row in page["items"]
+    ]
+    page["table"] = table
+    page["estimated"] = estimated
+    return page
+
+
 def mask(v: Any, pii: bool) -> Any:
     return "•••" if pii and v not in (None, "") else v
 
@@ -1733,6 +1758,8 @@ def quarantine_rows(qrows: list[dict[str, Any]], total: int) -> dict[str, Any]:
                 "resolved_run_id",
             )
         }
+        if q["quarantine_id"] is None:
+            del row["quarantine_id"]
         for c in cols:
             row[c] = mask(value(pid, ent, c, i + 40, rd), c in pii)
         short = (q["rule_id"] or "").split(".")[-1]
@@ -1753,7 +1780,7 @@ def quarantine_rows(qrows: list[dict[str, Any]], total: int) -> dict[str, Any]:
             row[src] = v
         items.append(row)
     meta = [
-        ("quarantine_id", "bigint"),
+        *([("quarantine_id", "bigint")] if q0["quarantine_id"] is not None else []),
         ("rule_id", "text"),
         ("reason", "text"),
         ("failed_rules", "text[]"),
@@ -1850,6 +1877,13 @@ def silver_rows(pid: str, ent: str, total: int, recent: list[dict[str, Any]]) ->
 
 
 # ------------------------------------------------------------------------------------ responses
+def api_mode(r: dict[str, Any]) -> str | None:
+    """The API reports params.mode as is: P1 incremental/backfill/rebuild/skipped, P2 api/files,
+    and null for runs without one (P2 gold builds)."""
+    mode = r["params"].get("mode")
+    return None if mode is None else str(mode)
+
+
 def run_row(r: dict[str, Any]) -> dict[str, Any]:
     prev = prev_of(r)
     return {
@@ -1857,7 +1891,7 @@ def run_row(r: dict[str, Any]) -> dict[str, Any]:
         "pipeline_id": r["pipeline_id"],
         "status": r["status"],
         "return_code": r["rc"],
-        "mode": r["mode"],
+        "mode": api_mode(r),
         "started_at": iso(r["start"]),
         "ended_at": iso(r["end"]),
         "duration_ms": ms(r["start"], r["end"]),
@@ -1902,10 +1936,45 @@ def report(r: dict[str, Any]) -> dict[str, Any]:
     return {
         "run": run,
         "steps": steps,
-        "entities": r["entities"],
+        "entities": [api_entity(r, e) for e in r["entities"]],
         "quality": sorted(r["quality"], key=lambda q: -q["rows"]),
-        "observations": r["obs"],
+        "observations": [
+            {**o, "observed_at": iso(r["end"] - timedelta(seconds=1)) if r["end"] else None}
+            for o in r["obs"]
+        ],
     }
+
+
+def api_entity(r: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
+    """A run entity as the API returns it: every reconciliation row names its check (the entity,
+    or "<entity>:gold" with its own silver and gold rows); the window comes from params.windows
+    (from = the previous high) or params.backfill, else null with window_note "not_recorded"."""
+    out = dict(e)
+    name = e["entity"]
+    recon = []
+    for c in e["reconciliation"]:
+        if c["layer"] == "gold":
+            silver = next((x for x in e["reconciliation"] if x["layer"] == "silver"), None)
+            recon.append(
+                {
+                    "layer": "silver",
+                    "row_count": silver["row_count"] if silver else c["row_count"],
+                    "amount_total": c["amount_total"],
+                    "matches_source": None,
+                    "check": f"{name}:gold",
+                }
+            )
+            recon.append({**c, "check": f"{name}:gold"})
+        else:
+            recon.append({**c, "check": name})
+    out["reconciliation"] = recon
+    backfill = r["params"].get("backfill")
+    if r["pipeline_id"] == P1 and backfill and P1P.ent(name)["load_type"] == "watermark":
+        out["window"] = {"from": backfill[0], "to": backfill[1]}
+    elif r["pipeline_id"] != P1:
+        out["window"] = None
+    out["window_note"] = None if out.get("window") else "not_recorded"
+    return out
 
 
 def age_min(t: datetime | None) -> int | None:
@@ -2049,6 +2118,7 @@ def schedules() -> list[dict[str, Any]]:
                     for t in cfg.get("tasks", [])
                 ],
                 "pipelines": [p for p, d in PIPELINE_DAGS.items() if d == dag_id],
+                "schedule_assets": cfg.get("schedule_assets"),
             }
         )
     return out
@@ -2206,6 +2276,8 @@ def pipeline_detail(pid: str) -> dict[str, Any]:
             "hash": CONFIG_HASH[pid],
             "path": p.path,
             "yaml": p.yaml_text,
+            # the DLD file was edited after it was applied (the next run applies it)
+            "file_hash": h64(pid, "edited-on-disk") if pid == DLD else CONFIG_HASH[pid],
             "versions": versions,
         },
         "entities": [entity_row(pid, e) for e in p.entities],
@@ -2263,8 +2335,13 @@ def entity_detail(pid: str, name: str) -> dict[str, Any]:
     by_rule: dict[str, dict[str, int]] = defaultdict(
         lambda: {"open": 0, "resolved": 0, "discarded": 0}
     )
+    oldest: dict[str, str] = {}
     for q in qs:
         by_rule[q["rule_id"]][q["status"]] += 1
+        if q["status"] == "open" and (
+            q["rule_id"] not in oldest or q["quarantined_at"] < oldest[q["rule_id"]]
+        ):
+            oldest[q["rule_id"]] = q["quarantined_at"]
     cnt = {s: sum(1 for q in qs if q["status"] == s) for s in ("open", "resolved", "discarded")}
     return {
         "entity": er,
@@ -2273,7 +2350,12 @@ def entity_detail(pid: str, name: str) -> dict[str, Any]:
         "layers": layers,
         "watermark_history": WM_HISTORY.get((pid, name), [])[-30:][::-1],
         "observations": [{"metric": m, "points": pts} for m, pts in series.items()],
-        "quarantine": cnt | {"by_rule": [{"rule_id": k} | v for k, v in by_rule.items()]},
+        "quarantine": cnt
+        | {
+            "by_rule": [
+                {"rule_id": k} | v | {"oldest_open_at": oldest.get(k)} for k, v in by_rule.items()
+            ]
+        },
     }
 
 
@@ -2314,7 +2396,13 @@ def quarantine_list() -> dict[str, Any]:
                 )
             }
         )
-    return {"items": items, "total": len(items), "page": 1, "page_size": len(items)}
+    return {
+        "items": items,
+        "total": len(items),
+        "page": 1,
+        "page_size": len(items),
+        "pii_masked": True,
+    }
 
 
 def quarantine_summary() -> dict[str, Any]:
@@ -2373,6 +2461,13 @@ def interval_rows(
     return out
 
 
+NOTES = {
+    1: "catch up FDIC weeks before the first weekly run",
+    2: "October DLD files landed late; replay the month",
+    3: "re-pull November: company responses filled in late",
+}
+
+
 def backfill_row(
     bid: int,
     dag: str,
@@ -2407,6 +2502,9 @@ def backfill_row(
         "intervals_total": len(ivs),
         "intervals_succeeded": done,
         "intervals_failed": counts["failed"],
+        "timezone": "Asia/Dubai",
+        "max_parallel": 3,
+        "notes": NOTES.get(bid),
         "duplicate_keys": dup,
         "counts": counts,
         "intervals": ivs,
@@ -2537,10 +2635,16 @@ def main() -> None:
     for r in pick:
         for ent, n in r["bronze"].items():
             if n:
-                run_rows[f"{r['run_id']}|{ent}|bronze"] = bronze_rows(r, ent, n, min(n, ROWS_PAGE))
+                run_rows[f"{r['run_id']}|{ent}|bronze"] = finish_page(
+                    bronze_rows(r, ent, n, min(n, ROWS_PAGE)),
+                    PIPES[r["pipeline_id"]].ent(ent)["bronze"],
+                    False,
+                )
             qrows = [q for q in r["quarantine"] if q["entity"] == ent]
             if qrows:
-                run_rows[f"{r['run_id']}|{ent}|quarantine"] = quarantine_rows(qrows, len(qrows))
+                run_rows[f"{r['run_id']}|{ent}|quarantine"] = finish_page(
+                    quarantine_rows(qrows, len(qrows)), qrows[0]["table"], False
+                )
     write("run_rows", run_rows)
     ent_detail: dict[str, Any] = {}
     ent_rows: dict[str, Any] = {}
@@ -2551,16 +2655,24 @@ def main() -> None:
             recent_runs = [r for r in PIPE_RUNS[pid] if r["bronze"].get(name)][::-1]
             rows = rows_of(pid, name)
             if recent_runs:
-                ent_rows[f"{pid}|{name}|bronze"] = bronze_rows(
-                    recent_runs[0], name, rows["bronze"], ROWS_PAGE
+                ent_rows[f"{pid}|{name}|bronze"] = finish_page(
+                    bronze_rows(recent_runs[0], name, rows["bronze"], ROWS_PAGE),
+                    e["bronze"],
+                    rows["bronze"] > 100_000,
                 )
-            ent_rows[f"{pid}|{name}|silver"] = silver_rows(pid, name, rows["silver"], recent_runs)
+            ent_rows[f"{pid}|{name}|silver"] = finish_page(
+                silver_rows(pid, name, rows["silver"], recent_runs),
+                e["silver"],
+                rows["silver"] > 100_000,
+            )
             qs = sorted(
                 (q for q in QUAR if q["pipeline_id"] == pid and q["entity"] == name),
                 key=lambda q: q["quarantined_at"],
                 reverse=True,
             )
-            ent_rows[f"{pid}|{name}|quarantine"] = quarantine_rows(qs, len(qs))
+            ent_rows[f"{pid}|{name}|quarantine"] = finish_page(
+                quarantine_rows(qs, len(qs)), e["quarantine_table"], False
+            )
     write("entity_detail", ent_detail)
     write("entity_rows", ent_rows)
     write("quarantine", quarantine_list())
