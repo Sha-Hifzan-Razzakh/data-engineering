@@ -2497,9 +2497,20 @@ def backfills() -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------------------------ write
+BIG = {"run_report", "run_rows", "entity_rows", "entity_detail", "quarantine", "runs", "overview"}
+
+
 def write(name: str, data: Any) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(data, ensure_ascii=False, indent=1)
+    # large generated files: one line per top-level key, so a diff still shows what changed
+    if isinstance(data, dict) and name in BIG:
+        body = ",\n".join(
+            f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False, separators=(',', ':'))}"
+            for k, v in data.items()
+        )
+        text = "{\n" + body + "\n}"
+    else:
+        text = json.dumps(data, ensure_ascii=False, indent=1)
     (OUT / f"{name}.json").write_text(text + "\n", encoding="utf-8")
 
 
@@ -2513,8 +2524,8 @@ def main() -> None:
     write(
         "runs", {"items": rows_all, "total": len(rows_all), "page": 1, "page_size": len(rows_all)}
     )
-    # reports for the last 8 days and for every run on a screen (older ones: not in fixtures)
-    recent = [r for r in RUNS if r["start"] >= since(8)]
+    # reports for the last 8 days and every P1 run (older P2 runs: not in the fixtures)
+    recent = [r for r in RUNS if r["start"] >= since(8) or r["pipeline_id"] == P1]
     write("run_report", {str(r["run_id"]): report(r) for r in recent})
     # bronze and quarantine rows for the newest runs of each pipeline plus the special P1 runs
     pick: list[dict[str, Any]] = []
