@@ -41,6 +41,8 @@ _STEPS: dict[str, tuple[str, str]] = {
     "040_inferred_owners": ("gold.dim_client", "inferred"),
     "050_dim_account": ("gold.dim_account", "upsert"),
 }
+#: Every gold dimension the refresh writes, in refresh order.
+DIM_TABLES: tuple[str, ...] = tuple(dict.fromkeys(table for table, _ in _STEPS.values()))
 
 
 @dataclass

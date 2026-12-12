@@ -13,11 +13,11 @@ import pytest
 
 from de_core.errors import ReturnCode
 from de_core.state import migrate
+from e1.p1.ecb_synth import write_synthetic_ecb
 from e1.p1.gold_dims import load_fx
 from e1.p2 import berka
 from e1.replay import engine
 from tests.de_core.silver.conftest import FIXTURES, p1
-from tests.e1.p1.ecb_synth import write_synthetic_ecb
 
 pytestmark = pytest.mark.db
 

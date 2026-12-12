@@ -13,7 +13,7 @@ import pytest
 from de_core.errors import ReturnCode
 from de_core.state.migrate import upgrade
 from e1.p2 import fdic
-from tests.e1.p2.fdic_replay import FdicReplay, fixture
+from e1.p2.fdic_replay import FdicReplay, fixture
 
 pytestmark = pytest.mark.db
 
