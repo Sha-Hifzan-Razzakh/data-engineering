@@ -263,3 +263,4 @@ pre { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 
   .nav { border-right: 0; border-bottom: 1px solid var(--line); }
   .main { padding: 16px; }
 }
+.clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

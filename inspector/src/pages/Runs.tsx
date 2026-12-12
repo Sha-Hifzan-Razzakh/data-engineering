@@ -59,12 +59,12 @@ export function runColumns(opts: { pipeline?: boolean } = {}): Column<RunRow>[] 
   return cols;
 }
 
-export function RunsTable({ rows, server, empty }: { rows: RunRow[]; server?: ServerPaging; empty?: string }) {
+export function RunsTable({ rows, server, empty, pipeline }: { rows: RunRow[]; server?: ServerPaging; empty?: string; pipeline?: boolean }) {
   const navigate = useNavigate();
   return (
     <DataTable
       rows={rows}
-      columns={runColumns()}
+      columns={runColumns({ pipeline })}
       rowKey={(r) => r.run_id}
       onRowClick={(r) => navigate(`/runs/${r.run_id}`)}
       server={server}
