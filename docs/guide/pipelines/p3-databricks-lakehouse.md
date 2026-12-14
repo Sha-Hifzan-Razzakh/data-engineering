@@ -218,7 +218,12 @@ Key columns:
 
 Return codes follow the shared 0 to 4 scale. In silver the highest wins: drift 4,
 reconciliation gap 3, quarantine 1, nothing to do 2. A task exiting 3 or 4 stops the job, so
-later tasks do not run.
+later tasks do not run. The one exception to "2 lets the job go on" is the concurrency guard:
+when another P3 run is active, `silver_trades` exits 2 as a real process exit code, which
+Databricks treats as a failed task, so `gold_market` and `optimize` are skipped as "upstream
+failed" and the job run shows as failed. (An If/else condition task would let the run end
+cleanly, but it needs a task value, and Databricks only lets notebooks set task values, not
+Python script tasks.) The task's one retry, 2 minutes later, checks the guard again.
 
 ## Maintenance, benchmark and restore
 
@@ -315,7 +320,7 @@ Central, which the sandbox network blocks.
 | `gold_market` exits 3 | G01: minute counts do not sum to silver | Rebuild the dates with `--dates`; look for late silver writes |
 | Gold AED values use 3.6725 exactly | `silver.fx_rate_daily` missing in the catalog, or no USD row for the date | Load P1 silver through the P6 export, then rebuild with `--dates` |
 | VACUUM refused below 168 hours | The guard keeps 7 days of time travel | Only for a supervised clean-up: `allow_below_minimum = "true"` |
-| `silver_trades` prints `another P3 run is active; exiting with code 2` and does nothing | Another row in `ctl.p3_run` has status `running` (a live run, or a crashed one never closed) | Wait, or set the stale row's status to `failed`. Note the task actually exits 0, not 2, so the later tasks still run (on no touched dates) |
+| `silver_trades` prints `another P3 run is active; exiting with code 2` and does nothing | Another row in `ctl.p3_run` has status `running` (a live run, or a crashed one never closed) | The task exits 2 and fails on purpose, so `gold_market` and `optimize` do not run; its retry checks again after 2 minutes. Wait for the other run, or set a stale row's status to `failed`, then repair or rerun the job |
 
 ## Known limits
 
