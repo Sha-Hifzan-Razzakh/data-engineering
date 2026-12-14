@@ -154,10 +154,13 @@ def apply_snapshot(
             )
         else:
             new_type = kind if kind != "null" else stored[path][0]
+            # Backfill intervals can land out of run order: keep first <= last either way.
             conn.execute(
-                "UPDATE ctl.schema_snapshot SET json_type_seen = %s, last_seen_run_id = %s, "
-                "status = 'expected' WHERE source = %s AND entity = %s AND field_name = %s",
-                (new_type, run_id, source, entity, path),
+                "UPDATE ctl.schema_snapshot SET json_type_seen = %s,"
+                " first_seen_run_id = LEAST(first_seen_run_id, %s),"
+                " last_seen_run_id = GREATEST(last_seen_run_id, %s),"
+                " status = 'expected' WHERE source = %s AND entity = %s AND field_name = %s",
+                (new_type, run_id, run_id, source, entity, path),
             )
     for path in report.missing:
         conn.execute(
