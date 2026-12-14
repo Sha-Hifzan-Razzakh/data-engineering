@@ -1,0 +1,88 @@
+# Epic 1 / P1 source contract: the replayed core-banking tables (schema src) as P1 expects them.
+# Types are written as Postgres format_type() prints them. `engine silver` and
+# `engine drift-check` compare the live source with this file before loading:
+#   - a new nullable column  -> added to bronze, warning (policy add_and_warn)
+#   - a dropped or retyped column -> SchemaDriftError, return code 4, nothing loads
+# Gold contracts (ODCS) live under contracts/e1/; this one covers the source side only.
+version: 1
+source_schema: src
+tables:
+  district:
+    district_id: {type: integer, nullable: false}
+    name: {type: text, nullable: false}
+    region: {type: text, nullable: false}
+    inhabitants: {type: integer, nullable: false}
+    munis_lt_500: {type: integer}
+    munis_500_1999: {type: integer}
+    munis_2000_9999: {type: integer}
+    munis_ge_10000: {type: integer}
+    cities: {type: integer}
+    urban_ratio: {type: "numeric(5,1)"}
+    avg_salary: {type: integer}
+    unemp_rate_95: {type: text}
+    unemp_rate_96: {type: "numeric(5,2)"}
+    entrepreneurs_per_1000: {type: integer}
+    crimes_95: {type: text}
+    crimes_96: {type: integer}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  account:
+    account_id: {type: integer, nullable: false}
+    district_id: {type: integer, nullable: false}
+    frequency: {type: text, nullable: false}
+    opened_date: {type: date, nullable: false}
+    current_balance: {type: "numeric(12,2)", nullable: false}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  client:
+    client_id: {type: integer, nullable: false}
+    birth_number: {type: character(6), nullable: false}
+    district_id: {type: integer, nullable: false}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  disposition:
+    disp_id: {type: integer, nullable: false}
+    client_id: {type: integer, nullable: false}
+    account_id: {type: integer, nullable: false}
+    type: {type: text, nullable: false}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  standing_order:
+    order_id: {type: integer, nullable: false}
+    account_id: {type: integer, nullable: false}
+    bank_to: {type: character(2), nullable: false}
+    account_to: {type: text, nullable: false}
+    amount: {type: "numeric(12,2)", nullable: false}
+    k_symbol: {type: text}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  transaction:
+    trans_id: {type: integer, nullable: false}
+    account_id: {type: integer, nullable: false}
+    trans_date: {type: date, nullable: false}
+    type: {type: text, nullable: false}
+    operation: {type: text}
+    amount: {type: "numeric(12,2)", nullable: false}
+    balance: {type: "numeric(12,2)", nullable: false}
+    k_symbol: {type: text}
+    bank: {type: character(2)}
+    account: {type: text}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  loan:
+    loan_id: {type: integer, nullable: false}
+    account_id: {type: integer, nullable: false}
+    granted_date: {type: date, nullable: false}
+    amount: {type: "numeric(12,2)", nullable: false}
+    duration: {type: smallint, nullable: false}
+    payments: {type: "numeric(12,2)", nullable: false}
+    status: {type: character(1), nullable: false}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
+  card:
+    card_id: {type: integer, nullable: false}
+    disp_id: {type: integer, nullable: false}
+    type: {type: text, nullable: false}
+    issued_date: {type: date, nullable: false}
+    created_at: {type: timestamp with time zone, nullable: false}
+    updated_at: {type: timestamp with time zone, nullable: false}
