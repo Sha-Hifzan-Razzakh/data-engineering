@@ -648,10 +648,9 @@ More symptoms are in [troubleshooting](../troubleshooting.md); day-to-day operat
 
 ## Known limits
 
-- The `gold:` block of `pipeline.yaml` is documentation for P1. Gold is built by the
-  registered gold step; the `build:` path it lists for `gold.dim_date`
-  (`sql/gold/dim_date.sql`) does not exist. The real file is
-  `sql/e1/p1/gold/refresh/010_dim_date.sql`.
+- The `gold:` block of `pipeline.yaml` is documentation for P1: it names no `build:` files.
+  Gold is built by the registered gold step (`dim_date` from
+  `sql/e1/p1/gold/refresh/010_dim_date.sql`), not by `engine pipeline gold`.
 - `engine reconcile-keys` is meant to run weekly but no DAG schedules it yet. Run it by hand.
 - T06 (balance chain) is a warning, not a quarantine rule, by design.
 - `gold.dim_date` covers 2021-01-01 to 2027-12-31 only.
