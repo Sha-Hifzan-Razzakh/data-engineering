@@ -1,0 +1,38 @@
+name: spark
+
+# Local-Spark tests (marked `spark`). The main ci workflow installs only `.[dev]`, so these
+# tests skip there; this workflow installs pyspark and delta-spark with Java and runs them.
+on:
+  pull_request:
+    paths:
+      - "e1/p3/**"
+      - "spark/**"
+      - "tests/e1/p3/**"
+      - ".github/workflows/spark.yml"
+  push:
+    branches: ["epic/**"]
+    paths:
+      - "e1/p3/**"
+      - "spark/**"
+      - "tests/e1/p3/**"
+
+permissions:
+  contents: read
+
+jobs:
+  spark-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev,spark]"
+      - run: python -c "import pyspark, delta; print('pyspark', pyspark.__version__)"
+      - run: pytest -m spark tests/e1/p3 -v

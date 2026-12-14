@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,api]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,api]"
       - run: pytest --cov=de_core --cov=e1 --cov-report=term-missing
 
   secrets:
@@ -56,3 +56,65 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  inspector:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: inspector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: inspector/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run build
+        env:
+          VITE_FIXTURES: "1"
+
+  inspector-e2e:
+    # The built app and the API served together on a demo database made by the real engine.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      INSPECT_DSN: postgresql://postgres:postgres@localhost:5432/e1_inspect_demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: inspector/package-lock.json
+      - run: pip install -e ".[dev,api]"
+      - name: Build the app
+        working-directory: inspector
+        run: npm ci && npm run build
+      - name: Build the demo database
+        run: de-inspect demo --dsn "$INSPECT_DSN" --create
+      - name: Serve and smoke-test
+        run: |
+          de-inspect serve --port 8090 > /tmp/inspect.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8090/health && break; sleep 1; done
+          python inspector/scripts/smoke.py --base http://127.0.0.1:8090 || (cat /tmp/inspect.log; exit 1)
+      - name: Compose file and image
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.inspector.yml config -q
+          docker build -f inspector/Dockerfile -t e1-inspector:ci .
+          docker run --rm --entrypoint python e1-inspector:ci -c \
+            "import de_core.inspect.api, pathlib; assert pathlib.Path('/opt/repo/inspector/dist/index.html').exists()"

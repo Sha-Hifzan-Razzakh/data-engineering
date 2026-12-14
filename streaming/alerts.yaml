@@ -1,0 +1,59 @@
+# Alert rules for the balance_and_alerts stream (P4 tab, ADR-030: thresholds are config,
+# not code). Amounts are AED; Berka amounts arrive in CZK and are converted with the latest
+# CZK rate in silver.fx_rate_daily, or fx.czk_to_aed_fallback when that table has no rate.
+#
+# One alert exists per (rule, account, window): repeats inside the window increment
+# `occurrences` instead of creating a new alert or a new RabbitMQ message.
+version: 1
+window_minutes: 60
+
+fx:
+  czk_to_aed_fallback: 0.1587  # ~ (USD per EUR / CZK per EUR) x 3.6725, late 2026
+
+inferred_accounts:
+  unresolved_warn_hours: 24  # warn when an inferred account_ref has no AccountOpened yet
+
+delivery:
+  exchange: alerts
+  routing_key: "alert.{rule}.{severity}"  # bound to alerts.notify by alert.#
+
+rules:
+  - id: LARGE_DEBIT
+    enabled: true
+    severity: high
+    event: TransactionPosted
+    description: A single debit (VYDAJ or VYBER) at or above the threshold.
+    params:
+      threshold_aed: 5000
+
+  - id: LOW_BALANCE
+    enabled: true
+    severity: medium
+    event: TransactionPosted
+    description: Balance after a transaction is between zero and the threshold.
+    params:
+      threshold_aed: 500
+
+  - id: NEGATIVE_BALANCE
+    enabled: true
+    severity: high
+    event: TransactionPosted
+    description: Balance after a transaction is below zero.
+    params:
+      threshold_aed: 0
+
+  - id: LOAN_IN_DEBT
+    enabled: true
+    severity: high
+    event: LoanStatusChanged
+    description: A loan moved to status D (running, client in debt).
+    params:
+      status: D
+
+  - id: DEBIT_BURST
+    enabled: true
+    severity: medium
+    event: TransactionPosted
+    description: An account posts at least this many debits on one transaction date.
+    params:
+      min_debits: 6
