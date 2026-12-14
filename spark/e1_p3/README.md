@@ -17,6 +17,29 @@ Azure Databricks). E1-PR-20 implements the first task, `download_and_verify`; la
    `MISSING_CHECKSUM`; neither reaches the volume.
 5. Records every file, its line count and time unit (`ms`, or `us` for 2025+ files) in the ingest log.
 
+## Gold market task (PR-23)
+
+`gold_market` runs after `silver_trades` and rebuilds only the trade dates silver wrote in the
+same run (`--dates 2024-01-01,...` overrides that for a manual rebuild).
+
+- `gold.ohlcv_minute`: one bar per symbol and minute. Open and close are the first and last
+  trades by `trade_time_us`, then `trade_id`; plus high, low, volume, quote and taker-buy
+  volume, count, VWAP and `close_aed`.
+- `gold.symbol_daily`: daily OHLC from the bars, VWAP in USD and AED, trade count,
+  buyer-maker share, minutes with trades, realised volatility over consecutive minute closes
+  (daily and x sqrt(365)) and `trade_id` gaps.
+- `gold.dim_symbol`: the configured symbols; first and last trade dates only ever widen.
+- AED: `silver.fx_rate_daily` for USD on each date, USDT treated as USD. A missing table or
+  date falls back to the 3.6725 peg, and the task log lists those dates.
+- Writes use `replaceWhere` on `trade_date`, so a rerun gives the same rows.
+- Rule G01: minute trade counts per symbol and day must equal silver; a mismatch exits with
+  code 3 so `optimize` doesn't run on bad gold.
+- Skew (ADR-020): adaptive query execution with skew-join handling is always on (`--skew-join
+  false` turns it off for comparison). The trade-level daily aggregates, where BTCUSDT
+  dominates the shuffle, run as a salted two-stage aggregate with `salt_buckets` (8; `0`
+  turns it off). The volatility window runs on minute bars, at most 1,440 rows per symbol and
+  day, so it needs no salting.
+
 ## Deploy
 
 ```bash
@@ -48,3 +71,9 @@ Targets: `dev` (catalog `e1_bank_dev`, development mode pauses the schedule) and
 `tests/e1/p3/test_landing.py` covers URL building, checksum parsing, the tampered-ZIP rejection,
 period choice, the quota guard, time-unit detection, retries, and that only verified files
 reach the volume. No Spark or network needed: `PYTHONPATH=. pytest tests/e1/p3`.
+
+`tests/e1/p3/test_gold.py` covers the gold arithmetic without Spark (volatility, VWAP, AED,
+G01, replaceWhere predicate). `tests/e1/p3/test_gold_spark.py` runs on local Spark (the
+`spark` workflow): OHLC on a hand-built minute, VWAP and volatility against a pure-Python
+reference, rate vs peg, salted vs plain results, G01 returning 3, and idempotent reruns
+(Delta).
