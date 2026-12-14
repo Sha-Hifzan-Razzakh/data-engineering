@@ -212,7 +212,7 @@ def test_bad_rows_are_quarantined_and_breach_returns_code_3(conn: psycopg.Connec
     assert run == ("failed", 3, 3)  # D6: code 3 is failed, as for engine runs
 
 
-def test_reprocess_refuses_an_api_quarantine_table(conn: psycopg.Connection) -> None:
+def test_reprocess_refuses_an_api_quarantine_table(conn: psycopg.Connection, pg_dsn: str) -> None:
     """D5: a clear refusal (exit 64) instead of UndefinedColumn quarantine_id."""
     from typer.testing import CliRunner
 
@@ -222,7 +222,7 @@ def test_reprocess_refuses_an_api_quarantine_table(conn: psycopg.Connection) -> 
     from tests.de_core.pipeline.helpers import CFPB_PIPELINE
 
     _api(conn)  # creates quarantine.complaint (empty) in the API layout
-    dsn = conn.info.dsn
+    dsn = pg_dsn  # conn.info.dsn drops the password, which CI's Postgres needs
     runs = conn.execute("SELECT count(*) FROM ctl.run").fetchone()
     with pytest.raises(CommandUsageError, match="engine pipeline entity"):
         reprocess(load_cfpb(), dsn=dsn, entity="complaint")
