@@ -1,8 +1,13 @@
-"""Command-line entry point. Subcommands are registered by later PRs."""
+"""Command-line entry point: ``engine db ...``, ``engine config ...`` and later subcommands."""
 
 import typer
 
+from de_core.config.cli import app as config_app
+from de_core.state.cli import app as db_app
+
 app = typer.Typer(help="de_core pipeline engine", no_args_is_help=True)
+app.add_typer(db_app, name="db")
+app.add_typer(config_app, name="config")
 
 
 @app.callback()
