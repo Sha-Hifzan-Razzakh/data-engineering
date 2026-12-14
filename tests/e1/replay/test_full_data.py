@@ -39,3 +39,15 @@ def test_full_replay_loads_1056320_transactions(bank_dsn: str) -> None:
             "  WHERE a.current_balance <> l.balance)"
         ).fetchone()
     assert row == (1_056_320, 234, 0)
+    with psycopg.connect(bank_dsn) as conn:
+        events = dict(
+            conn.execute(
+                "SELECT event_type, count(*) FROM src.outbox GROUP BY event_type"
+            ).fetchall()
+        )
+    # one event per transaction and per account opened; one per loan finished at maturity
+    assert events == {
+        "TransactionPosted": 1_056_320,
+        "AccountOpened": 4500,
+        "LoanStatusChanged": 234,
+    }

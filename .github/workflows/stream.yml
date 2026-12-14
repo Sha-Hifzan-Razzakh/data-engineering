@@ -7,6 +7,8 @@ on:
       - "docker-compose.stream.yml"
       - "docker-compose.yml"
       - "tests/streaming/**"
+      - "e1/replay/**"
+      - "migrations/**"
       - ".github/workflows/stream.yml"
   push:
     branches: [main, "epic/**"]
@@ -52,7 +54,11 @@ jobs:
         run: python -m streaming.rabbit_setup
       - name: Smoke test
         run: python -m streaming.smoke
-      - name: Replication slot guard (no slots yet is healthy)
+      - name: CDC end to end (replay -> Debezium -> Kafka, outbox events, schema checks)
+        run: python -m streaming.cdc_smoke
+      - name: Connectors register idempotently (second run converges)
+        run: python -m streaming.register_connectors
+      - name: Replication slot guard (both slots active)
         run: python -m streaming.slot_guard
       - name: Logs on failure
         if: failure()

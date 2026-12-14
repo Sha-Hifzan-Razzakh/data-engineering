@@ -1,0 +1,6 @@
+[
+  {"CERT": 1002, "INSTNAME": "Desert Savings Bank", "CHANGECODE": 223, "CHANGECODE_DESC": "Merger - Without Assistance", "EFFDATE": "2024-06-15", "PROCDATE": "2024-06-20", "ACQ_CERT": 1001, "OUT_CERT": 1002, "SUR_CERT": 1001, "PCERT": 1001, "ID": "h1"},
+  {"CERT": 1003, "INSTNAME": "Harbor National Bank", "CHANGECODE": 520, "CHANGECODE_DESC": "Change in Name", "EFFDATE": "2024-03-01", "PROCDATE": "2024-03-05", "ID": "h2"},
+  {"CERT": 1005, "INSTNAME": "Pier Thrift", "CHANGECODE": 223, "CHANGECODE_DESC": "Merger - Without Assistance", "EFFDATE": "2024-04-01", "PROCDATE": "2024-04-03", "PCERT": 1003, "ID": "h3"},
+  {"CERT": 1001, "INSTNAME": "Gulf Trust Bank", "CHANGECODE": 410, "CHANGECODE_DESC": "Charter Conversion", "EFFDATE": "2009-11-20", "PROCDATE": "2009-12-01", "ID": "h0"}
+]

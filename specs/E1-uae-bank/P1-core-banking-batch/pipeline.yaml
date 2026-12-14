@@ -1,0 +1,217 @@
+# Epic 1 / P1 core-banking batch: Berka replay (src) -> bronze -> silver -> gold.
+# Column mappings follow the "P1 columns" tab of the Epic 1 specs doc.
+version: 2
+pipeline:
+  id: e1_p1_core_banking
+  owner: hifzan
+  description: Berka core-banking replay to bronze, silver and gold
+  tags: [epic:e1, domain:core-banking]
+
+source:
+  type: postgres
+  connection: ${E1BANK_DSN}
+  schema: src
+  discovery:
+    include_tables: ["*"]
+    exclude_tables: [replay_clock, outbox]
+    exclude_columns_matching: ["^_"]
+  extraction:
+    isolation: repeatable_read
+    page_by: [updated_at, pk]
+    page_size: 50000
+
+defaults:
+  load_type: watermark
+  watermark: {column: updated_at, overlap: 5m}
+  hash_columns: business
+  merge:
+    newer_wins_column: _src_updated_at
+    delete_mode: soft
+  quarantine: {threshold: 0.01, on_breach: return_code_3}
+  schema_drift: {new_nullable_column: add_and_warn, dropped_or_retyped: fail}
+  observability: {freshness_max: 15m, volume_band: 0.5, null_rate: key_columns, distribution: [amount_czk]}
+
+entities:
+  - name: transaction
+    source_table: transaction
+    bronze: bronze.berka__trans
+    silver: silver.transaction
+    primary_key: [trans_id]
+    source_filter: "trans_date <= (SELECT replay_date FROM src.replay_clock)"
+    dedup_order: [_src_updated_at desc]
+    quality_profile: transaction
+    route: {quarantine: quarantine.transaction}
+    columns:
+      - {source: trans_id, target: trans_id, type: bigint, nullable: false}
+      - {source: account_id, target: account_id, type: bigint, nullable: false,
+         references: silver.account.account_id, on_missing: inferred_member}
+      - {source: trans_date, target: trans_date, type: date, nullable: false}
+      - {source: type, target: direction, type: text, nullable: false,
+         transform: code_map(trans_direction)}
+      - {source: type, target: type_code, type: text, nullable: false,
+         rules: ["allowed(PRIJEM|VYDAJ|VYBER)"]}
+      - {source: operation, target: operation_en, type: text, nullable: false,
+         transform: code_map(operation), default: none}
+      - {source: k_symbol, target: category_en, type: text, nullable: false,
+         transform: code_map(k_symbol), default: unspecified}
+      - {source: amount, target: amount_czk, type: "numeric(12,2)", nullable: false,
+         rules: [non_negative]}
+      - {source: [amount, type], target: signed_amount_czk, type: "numeric(12,2)",
+         nullable: false, transform: signed_amount}
+      - {source: balance, target: balance_czk, type: "numeric(12,2)", nullable: false}
+      - {source: bank, target: counterparty_bank, type: char(2), transform: blank_to_null}
+      - {source: account, target: counterparty_account, type: text,
+         transform: blank_or_zero_to_null, pii: true}
+
+  - name: account
+    source_table: account
+    bronze: bronze.berka__account
+    silver: silver.account
+    primary_key: [account_id]
+    columns:
+      - {source: account_id, target: account_id, type: bigint, nullable: false}
+      - {source: district_id, target: district_id, type: integer, nullable: false,
+         references: silver.district.district_id, on_missing: quarantine}
+      - {source: frequency, target: statement_frequency, type: text, nullable: false,
+         transform: code_map(frequency)}
+      - {source: opened_date, target: opened_date, type: date, nullable: false}
+      - {source: current_balance, target: current_balance_czk, type: "numeric(12,2)",
+         nullable: false}
+
+  - name: client
+    source_table: client
+    bronze: bronze.berka__client
+    silver: silver.client
+    primary_key: [client_id]
+    passthrough: false  # the raw birth number stops at bronze
+    columns:
+      - {source: client_id, target: client_id, type: bigint, nullable: false}
+      - {source: birth_number, target: birth_date, type: date, nullable: false,
+         transform: birth_number_to_date(shift_years=28), pii: true}
+      - {source: birth_number, target: gender, type: char(1), nullable: false,
+         transform: birth_number_to_gender, pii: true, rules: ["allowed(F|M)"]}
+      - {source: district_id, target: district_id, type: integer, nullable: false,
+         references: silver.district.district_id, on_missing: quarantine}
+
+  - name: disposition
+    source_table: disposition
+    bronze: bronze.berka__disp
+    silver: silver.disposition
+    primary_key: [disp_id]
+    columns:
+      - {source: disp_id, target: disp_id, type: bigint, nullable: false}
+      - {source: client_id, target: client_id, type: bigint, nullable: false,
+         references: silver.client.client_id, on_missing: quarantine}
+      - {source: account_id, target: account_id, type: bigint, nullable: false,
+         references: silver.account.account_id, on_missing: quarantine}
+      - {source: type, target: role, type: text, nullable: false,
+         transform: code_map(disp_type)}
+
+  - name: loan
+    source_table: loan
+    bronze: bronze.berka__loan
+    silver: silver.loan
+    primary_key: [loan_id]
+    columns:
+      - {source: loan_id, target: loan_id, type: bigint, nullable: false}
+      - {source: account_id, target: account_id, type: bigint, nullable: false,
+         references: silver.account.account_id, on_missing: quarantine}
+      - {source: granted_date, target: granted_date, type: date, nullable: false}
+      - {source: [granted_date, duration], target: maturity_date, type: date, nullable: false,
+         transform: add_months}
+      - {source: amount, target: amount_czk, type: "numeric(12,2)", nullable: false,
+         rules: [positive]}
+      - {source: duration, target: duration_months, type: smallint, nullable: false,
+         rules: ["allowed(12|24|36|48|60)"]}
+      - {source: payments, target: payment_czk, type: "numeric(12,2)", nullable: false,
+         rules: [positive]}
+      - {source: status, target: status_code, type: char(1), nullable: false,
+         rules: ["allowed(A|B|C|D)"]}
+      - {source: status, target: status_en, type: text, nullable: false,
+         transform: code_map(loan_status)}
+      - {source: status, target: is_finished, type: boolean, nullable: false,
+         transform: in_set(A|B)}
+      - {source: status, target: is_problem, type: boolean, nullable: false,
+         transform: in_set(B|D)}
+
+  - name: card
+    source_table: card
+    bronze: bronze.berka__card
+    silver: silver.card
+    primary_key: [card_id]
+    columns:
+      - {source: card_id, target: card_id, type: bigint, nullable: false}
+      - {source: disp_id, target: disp_id, type: bigint, nullable: false,
+         references: silver.disposition.disp_id, on_missing: quarantine}
+      - {source: type, target: card_type, type: text, nullable: false,
+         rules: ["allowed(junior|classic|gold)"]}
+      - {source: issued_date, target: issued_date, type: date, nullable: false}
+
+  - name: standing_order
+    source_table: standing_order
+    bronze: bronze.berka__order
+    silver: silver.standing_order
+    primary_key: [order_id]
+    columns:
+      - {source: order_id, target: order_id, type: bigint, nullable: false}
+      - {source: account_id, target: account_id, type: bigint, nullable: false,
+         references: silver.account.account_id, on_missing: quarantine}
+      - {source: bank_to, target: recipient_bank, type: char(2), nullable: false}
+      - {source: account_to, target: recipient_account, type: text, nullable: false, pii: true}
+      - {source: amount, target: amount_czk, type: "numeric(12,2)", nullable: false,
+         rules: [positive]}
+      - {source: k_symbol, target: purpose_en, type: text, nullable: false,
+         transform: code_map(order_symbol), default: unspecified}
+
+  - name: district
+    source_table: district
+    bronze: bronze.berka__district
+    silver: silver.district
+    load_type: full
+    primary_key: [district_id]
+    columns:
+      - {source: district_id, target: district_id, type: integer, nullable: false}
+      - {source: name, target: name, type: text, nullable: false}
+      - {source: region, target: region, type: text, nullable: false}
+      - {source: inhabitants, target: inhabitants, type: integer, nullable: false,
+         rules: [positive]}
+      - {source: munis_lt_500, target: munis_lt_500, type: integer}
+      - {source: munis_500_1999, target: munis_500_1999, type: integer}
+      - {source: munis_2000_9999, target: munis_2000_9999, type: integer}
+      - {source: munis_ge_10000, target: munis_ge_10000, type: integer}
+      - {source: cities, target: cities, type: integer}
+      - {source: urban_ratio, target: urban_ratio_pct, type: "numeric(5,1)"}
+      - {source: avg_salary, target: avg_salary_czk, type: integer}
+      - {source: unemp_rate_95, target: unemployment_rate_95, type: "numeric(5,2)",
+         transform: question_mark_to_null}
+      - {source: unemp_rate_95, target: unemployment_rate_95_missing, type: boolean,
+         nullable: false, transform: is_question_mark}
+      - {source: unemp_rate_96, target: unemployment_rate_96, type: "numeric(5,2)"}
+      - {source: entrepreneurs_per_1000, target: entrepreneurs_per_1000, type: integer}
+      - {source: crimes_95, target: crimes_95, type: integer, transform: question_mark_to_null}
+      - {source: crimes_95, target: crimes_95_missing, type: boolean, nullable: false,
+         transform: is_question_mark}
+      - {source: crimes_96, target: crimes_96, type: integer}
+
+gold:
+  - {table: gold.dim_date, kind: reference, build: sql/gold/dim_date.sql}
+  - {table: gold.dim_district, kind: dimension, scd: 1, natural_key: [district_id],
+     unknown_member: true, depends_on: [silver.district]}
+  - {table: gold.dim_client, kind: dimension, scd: 1, natural_key: [client_id],
+     unknown_member: true, inferred_members: true, depends_on: [silver.client, gold.dim_district]}
+  - {table: gold.dim_account, kind: dimension, scd: 1, natural_key: [account_id],
+     unknown_member: true, inferred_members: true,
+     depends_on: [silver.account, silver.disposition, silver.card, silver.loan, gold.dim_client]}
+  - {table: gold.fact_transaction, kind: transaction_fact, grain: [trans_id],
+     partition: {by: trans_date, interval: month},
+     depends_on: [silver.transaction, gold.dim_account, silver.fx_rate_daily]}
+  - {table: gold.fact_account_balance_daily, kind: periodic_snapshot,
+     grain: [account_sk, date_sk], depends_on: [gold.fact_transaction]}
+  - {table: gold.fact_loan, kind: accumulating_snapshot, grain: [loan_id],
+     depends_on: [silver.loan, gold.dim_account, gold.fact_transaction]}
+  - {table: gold.agg_account_month, kind: aggregate, grain: [account_sk, month_start],
+     depends_on: [gold.fact_account_balance_daily, gold.fact_transaction]}
+
+contract: contract.yaml
+quality: quality.yaml
+alerts: {on_failure: [log, email], on_quality_breach: [log]}

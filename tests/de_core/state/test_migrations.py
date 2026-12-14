@@ -46,7 +46,7 @@ def test_upgrade_downgrade_upgrade_on_empty_database(pg_dsn: str) -> None:
 def test_all_schemas_and_control_tables_exist(pg_dsn: str) -> None:
     migrate.upgrade(pg_dsn)
     assert _schemas(pg_dsn) >= SCHEMAS
-    assert _ctl_tables(pg_dsn) == CTL_TABLES
+    assert _ctl_tables(pg_dsn) >= CTL_TABLES  # later revisions add more ctl tables
 
 
 def test_return_code_check_rejects_5(pg_dsn: str) -> None:
