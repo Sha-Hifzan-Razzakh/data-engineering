@@ -1,0 +1,201 @@
+# Epic 1 / P1 quality profile: source-layer rules run on each entity's bronze batch (run step 4)
+# before the silver transforms. Inline `rules:` in pipeline.yaml are target-layer rules that run
+# after the transforms (PR-08). Rule ids follow the "Quality rules" table of the P1 tab.
+version: 1
+pipeline: e1_p1_core_banking
+rules:
+  # --- transaction -----------------------------------------------------------
+  - id: T01
+    entity: transaction
+    kind: unique
+    description: trans_id appears once per batch; keep the row with the latest _src_updated_at
+    columns: [trans_id]
+    keep_order: [_src_updated_at desc]
+    action: fix
+
+  - id: T02
+    entity: transaction
+    kind: range
+    description: amount is zero or more
+    column: amount
+    min: 0
+    action: quarantine
+    reason: NEGATIVE_AMOUNT
+
+  - id: T03
+    entity: transaction
+    kind: allowed
+    description: type is PRIJEM (credit), VYDAJ (debit) or VYBER (cash withdrawal)
+    column: type
+    values: [PRIJEM, VYDAJ, VYBER]
+    action: quarantine
+    reason: UNKNOWN_TYPE
+
+  - id: T04
+    entity: transaction
+    kind: reference
+    description: >
+      account_id exists in silver.account or in this run's account batch; unknown accounts get an
+      inferred dim_account member in gold (PR-09), so here they are only counted
+    column: account_id
+    references: silver.account.account_id
+    also_stage_of: account
+    severity: warn
+    action: warn
+    reason: ORPHAN_ACCOUNT
+
+  - id: T05
+    entity: transaction
+    kind: cross_table
+    description: trans_date is on or before the replay clock; later rows are re-checked next run
+    check: trans_date <= (SELECT replay_date FROM src.replay_clock WHERE id = 1)
+    action: quarantine
+    reason: FUTURE_DATE
+
+  - id: T06
+    entity: transaction
+    kind: cross_column
+    description: >
+      running balance - the balance before each transaction (balance minus the signed amount)
+      equals the balance after another transaction of the account on the same day or its
+      previous transaction day. Same-day order is not recorded in Berka (trans_id is not
+      chronological), so the check matches within the day instead of ordering it.
+    derive:
+      signed_amount: CASE WHEN type = 'PRIJEM' THEN amount ELSE -amount END
+      prev_date: >
+        max(trans_date) OVER (PARTITION BY account_id ORDER BY trans_date
+                              RANGE BETWEEN UNBOUNDED PRECEDING AND INTERVAL '1 day' PRECEDING)
+    check: >
+      prev_date IS NULL
+      OR EXISTS (SELECT 1 FROM $stage o
+                 WHERE o.account_id = s.account_id
+                   AND o.balance = s.balance - s.signed_amount
+                   AND o.trans_date BETWEEN s.prev_date AND s.trans_date
+                   AND o.trans_id <> s.trans_id)
+    stage_index: [account_id, balance]
+    severity: warn
+    action: warn
+    reason: BALANCE_BREAK
+
+  - id: T07
+    entity: transaction
+    kind: cross_column
+    description: >
+      blank k_symbol becomes NULL so the silver default maps it to 'unspecified'
+    check: k_symbol IS NULL OR btrim(k_symbol) <> ''
+    action: fix
+    set: {k_symbol: "NULL"}
+    reason: BLANK_K_SYMBOL
+
+  # --- district --------------------------------------------------------------
+  - id: D01a
+    entity: district
+    kind: cross_column
+    description: unemployment rate 1995 holds '?' for one district; set to null, raise the flag
+    check: unemp_rate_95 IS NULL OR unemp_rate_95 <> '?'
+    severity: warn
+    action: fix
+    set: {unemp_rate_95: "NULL"}
+    flag_column: unemp_rate_95_missing
+    reason: MISSING_VALUE
+
+  - id: D01b
+    entity: district
+    kind: cross_column
+    description: crimes 1995 holds '?' for one district; set to null, raise the flag
+    check: crimes_95 IS NULL OR crimes_95 <> '?'
+    severity: warn
+    action: fix
+    set: {crimes_95: "NULL"}
+    flag_column: crimes_95_missing
+    reason: MISSING_VALUE
+
+  # --- client ----------------------------------------------------------------
+  - id: C01
+    entity: client
+    kind: cross_column
+    description: >
+      birth number parses as YYMMDD; months 51-62 are women (month + 50) and the day exists
+    check: >
+      CASE WHEN birth_number !~ '^[0-9]{6}$' THEN false
+           WHEN NOT (substr(birth_number, 3, 2)::int BETWEEN 1 AND 12
+                     OR substr(birth_number, 3, 2)::int BETWEEN 51 AND 62) THEN false
+           ELSE substr(birth_number, 5, 2)::int BETWEEN 1 AND extract(day FROM
+                  make_date(1900 + substr(birth_number, 1, 2)::int,
+                            substr(birth_number, 3, 2)::int % 50, 1)
+                  + interval '1 month - 1 day')::int
+      END
+    action: quarantine
+    reason: BAD_BIRTH_NUMBER
+
+  # --- domain codes on the other entities --------------------------------------
+  - id: A01
+    entity: account
+    kind: allowed
+    description: statement frequency is a known code
+    column: frequency
+    values: [POPLATEK MESICNE, POPLATEK TYDNE, POPLATEK PO OBRATU]
+    action: quarantine
+    reason: UNKNOWN_FREQUENCY
+
+  - id: P01
+    entity: disposition
+    kind: allowed
+    description: disposition type is OWNER or DISPONENT
+    column: type
+    values: [OWNER, DISPONENT]
+    action: quarantine
+    reason: UNKNOWN_ROLE
+
+  - id: L01
+    entity: loan
+    kind: allowed
+    description: loan status is A, B, C or D
+    column: status
+    values: [A, B, C, D]
+    action: quarantine
+    reason: UNKNOWN_STATUS
+
+  - id: L02
+    entity: loan
+    kind: allowed
+    description: duration is 12, 24, 36, 48 or 60 months
+    column: duration
+    values: [12, 24, 36, 48, 60]
+    action: quarantine
+    reason: UNKNOWN_DURATION
+
+  - id: L03
+    entity: loan
+    kind: cross_column
+    description: loan amount and monthly payment are above zero
+    check: amount > 0 AND payments > 0
+    action: quarantine
+    reason: NON_POSITIVE_AMOUNT
+
+  - id: K01
+    entity: card
+    kind: allowed
+    description: card type is junior, classic or gold
+    column: type
+    values: [junior, classic, gold]
+    action: quarantine
+    reason: UNKNOWN_CARD_TYPE
+
+  - id: O01
+    entity: standing_order
+    kind: range
+    description: standing order amount is above zero
+    column: amount
+    min: 0.01
+    action: quarantine
+    reason: NON_POSITIVE_AMOUNT
+
+  # --- every entity --------------------------------------------------------------
+  - id: R01
+    entity: "*"
+    kind: statistical
+    description: quarantined share of a batch is 1% or less; above it gold is not written
+    metric: quarantine_share
+    max: 0.01
+    action: fail
