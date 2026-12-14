@@ -20,9 +20,14 @@ variables:
   retention_mode:
     description: --dry-run (count only) or --execute (delete and VACUUM)
     default: --dry-run
+  # Required, no default: the storage account name ends in a random suffix (infra/terraform
+  # main.tf), so it is only known after `terraform apply` (output lake_urls.landing). Pass it on
+  # every deploy, as --var or as the BUNDLE_VAR_source_root environment variable:
+  #   databricks bundle deploy -t dev \
+  #     --var source_root=abfss://landing@<storage account>.dfs.core.windows.net/export
   source_root:
     description: >-
-      Folder written by e1.catalog.export, for example
+      Required. Folder written by e1.catalog.export, for example
       abfss://landing@<storage account>.dfs.core.windows.net/export
 
 resources:

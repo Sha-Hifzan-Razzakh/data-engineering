@@ -52,8 +52,9 @@ command group:
 | `--dsn` | `db *`, `config apply`, `tables ensure`, `pipeline *`, `replay *`, `match *`, `de-inspect demo`, `de-inspect serve` |
 | `--source-dsn` | `run`, `silver`, `reconcile-keys`, `drift-check` (default: `source.connection` in pipeline.yaml) |
 
-`de-inspect serve` is the exception: it reads `INSPECT_DSN`, then `E1_DSN`, not `E1BANK_DSN`
-(see [Configuration reference](configuration-reference.md#pipeline-inspector)).
+`de-inspect serve` reads `INSPECT_DSN` first and falls back to `E1BANK_DSN` (the old `E1_DSN`
+is a deprecated last fallback; see
+[Configuration reference](configuration-reference.md#pipeline-inspector)).
 
 **`${E1BANK_DSN}` inside pipeline.yaml.** The P1 config sets `source.connection: ${E1BANK_DSN}`.
 Commands that load a config with `require_env` on (everything except `config validate`,
@@ -1467,8 +1468,9 @@ options:
   --check     fail if generated SQL is stale
 ```
 
-`python -m e1.contracts.policy` takes no arguments (it ignores `--help`) and checks the contract
-policy:
+`python -m e1.contracts.policy` takes no options and checks the contract policy. Exit 0 when it
+passes, 1 on any violation; `--help` prints the checks (P01 to P05) and exits 0 without running
+them; an unknown option exits 64:
 
 ```console
 $ python -m e1.contracts.policy
@@ -1551,10 +1553,10 @@ stack.
 | `python -m streaming.register_connectors` | Register the Debezium connectors and wait until RUNNING |
 | `python -m streaming.register_schemas` | Register the outbox Avro schemas (BACKWARD) |
 | `python -m streaming.slot_guard` | Check logical replication slots; exits 2 on a critical slot |
-| `python -m streaming.smoke` / `streaming.cdc_smoke` | End-to-end checks (no `--help`: they run immediately) |
+| `python -m streaming.smoke` / `streaming.cdc_smoke` | End-to-end checks; they take no options. `--help` prints what they check and exits 0 without connecting; an unknown option exits 64 |
 | `python -m streaming.alerts_consumer` | Reference consumer for `alerts.notify` |
 | `python -m streaming.coinbase.producer` | Coinbase trades to Kafka |
-| `python -m streaming.ops.consumer_lag`, `.gaps`, `.latency`, `.reconcile`, `.scheduler`, `.balance_drill`, `.price_e2e` | Stream operations and drills |
+| `python -m streaming.ops.consumer_lag`, `.gaps`, `.latency`, `.reconcile`, `.scheduler`, `.balance_drill`, `.price_e2e` | Stream operations and drills (`price_e2e` takes no options; `--help` exits 0 without connecting) |
 
 ---
 
@@ -1564,34 +1566,29 @@ Every target, with what `make -n` prints (the commands it runs).
 
 | Target | Runs (`make -n`) | Notes |
 |---|---|---|
-| `install` | `pip install -e ".[dev]"` then `pre-commit install` | Does **not** install the `api` extra; `de-inspect serve` and the gold API need `pip install -e ".[dev,api]"` (what CI installs) |
+| `install` | `pip install -e ".[dev,api]"` then `pre-commit install` | The same extras CI installs; `api` is what `de-inspect serve` and the gold API need |
 | `lint` | `ruff check .` then `ruff format --check .` | Same as CI |
 | `format` | `ruff check --fix .` then `ruff format .` | Rewrites files |
-| `types` | `mypy` | Strict, packages `de_core` and `e1`, `python_version = 3.11` |
+| `types` | `mypy` | Strict, packages `de_core` and `e1`, `python_version = 3.12` (as CI) |
 | `test` | `pytest` | Database tests use `E1_TEST_DSN` or start a temporary Postgres 16 cluster |
 | `test-slow` | `pytest --run-slow` | Also runs tests marked `slow` (full Berka data needs `BERKA_DATA_DIR`) |
 | `up` | `docker compose up -d` | Base Postgres 16 only (`docker-compose.yml`) |
 | `down` | `docker compose down` | Keeps the `pgdata` volume |
 | `inspect-app` | `cd inspector && npm ci && npm run build` | Builds `inspector/dist` |
 | `inspect-demo` | `de-inspect demo --dsn postgresql://postgres@localhost:5432/e1_inspect_demo --create` | Override with `make inspect-demo INSPECT_DEMO_DSN=...` |
-| `inspect` | `cd inspector && npm ci && npm run build` then `INSPECT_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank de-inspect serve --port 8090` | Override with `make inspect INSPECT_DSN=...` |
+| `inspect` | `cd inspector && npm ci && npm run build` then `INSPECT_DSN=<INSPECT_DSN, else $E1BANK_DSN, else postgresql://e1bank:e1bank@localhost:5432/e1bank> de-inspect serve --port 8090` | Override with `make inspect INSPECT_DSN=...` |
 | `inspect-up` | `docker compose -f docker-compose.yml -f docker-compose.inspector.yml up -d --build inspector` | Inspector in Docker on port 8090 |
 
 Two Makefile variables have defaults you can override on the command line:
 
 | Variable | Default |
 |---|---|
-| `INSPECT_DSN` | `postgresql://e1bank:e1bank@localhost:5432/e1bank` |
+| `INSPECT_DSN` | `$E1BANK_DSN` from the environment, else `postgresql://e1bank:e1bank@localhost:5432/e1bank` (the `.env.example` value) |
 | `INSPECT_DEMO_DSN` | `postgresql://postgres@localhost:5432/e1_inspect_demo` |
-
-> The `INSPECT_DSN` default uses the password `e1bank` (the compose default when `.env` is
-> absent). If you copied `.env.example`, the password is `change-me`: pass
-> `make inspect INSPECT_DSN="$E1BANK_DSN"`.
 
 **What can go wrong.**
 
 | Target | Symptom | Fix |
 |---|---|---|
-| `types` | `numpy/__init__.pyi: error: Type statement is only supported in Python 3.12 and greater` | Seen in this sandbox with numpy 2.5 and Python 3.13: mypy targets 3.11 (`[tool.mypy] python_version`) but reads numpy's stubs. Pin numpy below the version that needs 3.12 syntax, or raise `python_version` |
 | `up`, `inspect-up` | `failed to connect to the docker API` | Start Docker; or use a local Postgres (see [Getting started](getting-started.md#option-b-a-local-postgres-without-docker)) |
 | `inspect-demo` | `error: the database already has a ctl schema` | Drop the demo database or pick a new name |

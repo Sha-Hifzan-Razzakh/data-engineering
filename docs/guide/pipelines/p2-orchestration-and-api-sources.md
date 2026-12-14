@@ -408,22 +408,39 @@ cp .env.example .env    # set AIRFLOW_JWT_SECRET, AIRFLOW_FERNET_KEY and the pas
 docker compose -f docker-compose.yml -f docker-compose.airflow.yml up -d
 ```
 
+What the callables need inside the containers:
+
+- **Code and files.** [`airflow/Dockerfile`](../../../airflow/Dockerfile) copies `de_core`,
+  `e1`, `specs/`, `sql/`, `migrations/` and `alembic.ini` to `/opt/repo` and installs the repo
+  in editable mode, so the paths the code resolves next to the package
+  (`Path(__file__).parents[2]`, `find_repo_root`) land on `/opt/repo/specs` and `/opt/repo/sql`.
+  Rebuild the image (`docker compose ... build`) after changing a spec or SQL file.
+- **Database.** The compose file sets `E1BANK_DSN` for every Airflow service to the base file's
+  `postgres` service (`postgresql://${E1BANK_USER}:${E1BANK_PASSWORD}@postgres:5432/${E1BANK_DB}`);
+  this wins over the `localhost` value from `.env`. Set `AIRFLOW_E1BANK_DSN` to use another
+  database. Start both compose files together.
+- **DLD landing folder.** `./data/landing/dld` is mounted read-write at
+  `/opt/repo/data/landing/dld`, and `E1_DLD_LANDING` points there. On Linux set
+  `AIRFLOW_UID=$(id -u)` in `.env` so the containers can archive the loaded files.
+- **No Airflow connections.** The callables read `E1BANK_DSN` and the API URLs in their pipeline
+  specs; `AIRFLOW_CONN_*` variables are not used.
+
 | Service | URL |
 | --- | --- |
 | Airflow UI and REST API | http://localhost:8080 (local auth, every user is admin) |
 | Marquez UI | http://localhost:3000 |
 | Marquez API | http://localhost:5000 |
 
-Not run here: the sandbox has no Docker daemon. Before you trust a DAG in the container, read
-[What can go wrong](#what-can-go-wrong): the image as built today lacks the `specs/` and `sql/`
-folders the callables read.
+Not run here: the sandbox has no Docker daemon. The `airflow` workflow's `compose-and-image`
+job builds the image, checks inside it that the callables find their specs, SQL and migrations,
+and checks through compose that the containers get the `postgres` DSN and see the landing folder.
 
 ## Tests
 
 | Test file | Covers | Ran here |
 | --- | --- | --- |
 | `tests/e1/orchestration/test_dag_spec.py` | Every committed DAG file is valid, pools exist, callables resolve, defaults, errors name the field, gate codes, cycles, the gold DAG's assets and deadline, `invoke` return codes | Yes |
-| `tests/airflow/test_compose.py` | Compose file and pools | Yes |
+| `tests/airflow/test_compose.py` | Compose file and pools; the image copies what the callables read; the containers' `E1BANK_DSN` and the DLD landing mount | Yes |
 | `tests/airflow/test_dag_factory.py`, `test_dag_integrity.py` | DAGs build, import, no cycles, tags and owner set | No: skipped without Airflow (`airflow` workflow installs it) |
 | `tests/e1/p2/test_berka_callable.py`, `test_cfpb_callable.py`, `test_dld_callable.py`, `test_ecb_callable.py`, `test_fdic_callable.py`, `test_gold_callable.py` | Every DAG callable with offline fixtures | Yes |
 | `tests/e1/p2/test_dld_db.py`, `test_dld_landing.py`, `test_fdic_db.py` | Landing registry, archive, duplicates, FDIC quarters | Yes |
@@ -435,7 +452,7 @@ $ pytest tests/e1/p1 tests/e1/p2 tests/e1/orchestration tests/e1/replay
 $ pytest tests/airflow
 SKIPPED [1] tests/airflow/test_dag_factory.py:11: could not import 'airflow.sdk': No module named 'airflow.sdk'
 SKIPPED [1] tests/airflow/test_dag_integrity.py:14: could not import 'airflow.sdk': No module named 'airflow.sdk'
-6 passed, 2 skipped in 0.05s
+11 passed, 2 skipped in 0.42s
 ```
 
 ## What can go wrong
@@ -446,9 +463,9 @@ SKIPPED [1] tests/airflow/test_dag_integrity.py:14: could not import 'airflow.sd
 | Task fails with `returned code 4 (failure)` and retries | The callable returned 4 | Read the task log and `ctl.run`; permanent source errors (ECB 4xx) will not heal by retrying |
 | `TypeError: ... must return a return code 0-4` | A callable returned something else | Fix the callable |
 | `DagSpecError: ...: dag_id 'x' must match the file name` | YAML `dag_id` differs from the file stem | Rename one |
-| Callables fail inside the Airflow container with `ConfigError` / file not found for `specs/...` or `sql/...` | [`airflow/Dockerfile`](../../../airflow/Dockerfile) copies only `pyproject.toml`, `de_core` and `e1` and installs them as a package, so `specs/` and `sql/` are not in the image; the code resolves them from the installed package's parent folder | Not fixed in the repo yet. Mount or copy `specs/` and `sql/` next to the installed package, or install the repo in editable mode from a mounted checkout |
-| Callables in Airflow cannot reach the database | `.env.example` sets `E1BANK_DSN` to `localhost:5432`; inside the containers the database is the `postgres` service. The callables read `E1BANK_DSN`, not `AIRFLOW_CONN_E1BANK_POSTGRES` | Set `E1BANK_DSN` for the Airflow services to `...@postgres:5432/e1bank` |
-| `e1_dld_daily` finds no files in Airflow | `data/landing/dld` is not mounted into the Airflow containers | Mount a landing folder and set `E1_DLD_LANDING` |
+| Callables fail inside the Airflow container with file not found for `specs/...` or `sql/...` | The image is older than the spec or SQL change (they are copied at build time) | Rebuild the image |
+| Callables in Airflow cannot reach the database | Airflow started without `docker-compose.yml` (no `postgres` service), or `AIRFLOW_E1BANK_DSN` names a host the containers can't reach | Start both compose files together, or fix `AIRFLOW_E1BANK_DSN` |
+| `e1_dld_daily` can't archive files (`PermissionError`) | The containers' user (`AIRFLOW_UID`) can't write the mounted `data/landing/dld` | On Linux set `AIRFLOW_UID=$(id -u)` in `.env` |
 | `engine pipeline entity ... --mode bulk` fails with `UnsupportedProtocol: Request URL is missing an 'http://'` | Bulk sources only download over HTTP(S); a local path is not accepted | Serve the file over HTTP, or use the Python source classes with a local file in tests |
 | A bulk load refuses to run | Silver already has rows | Pass `--allow-bulk-reload` if a full reload is really meant |
 | FDIC `load_financials` returns 2 | FDIC has no quarter newer than silver's newest | Expected; the weekly DAG catches up when FDIC publishes |
@@ -465,5 +482,5 @@ SKIPPED [1] tests/airflow/test_dag_integrity.py:14: could not import 'airflow.sd
 - The Dubai Pulse host is a placeholder until access is granted.
 - `sense_landing` exists for a sensor-style DAG but no DAG uses it yet; `e1_dld_daily`
   returns 2 from each load when the folder is empty.
-- `E1_DLD_LANDING`, `E1_ALERT_WEBHOOK` and the `DUBAI_PULSE_*` variables are read by the
-  code but are not listed in `.env.example`.
+- `E1_DLD_LANDING`, `E1_ALERT_WEBHOOK` and the `DUBAI_PULSE_*` variables are listed in
+  `.env.example` with the rest; `tests/test_env_example.py` keeps that list complete.

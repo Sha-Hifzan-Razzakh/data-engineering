@@ -144,7 +144,7 @@ Prerequisites: Postgres reachable through `E1BANK_DSN` (`make up` starts the com
 see [getting started](getting-started.md)), the repo installed (`make install`).
 
 ```bash
-export E1BANK_DSN=postgresql://e1bank:change-me@localhost:5432/e1bank
+export E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank
 P=specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
 
 engine db upgrade                                   # migrations 0001-0004

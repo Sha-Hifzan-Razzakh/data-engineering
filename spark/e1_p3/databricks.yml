@@ -7,8 +7,9 @@ bundle:
 
 variables:
   catalog:
-    description: Unity Catalog catalog for this target
-    default: e1_bank
+    # No default: every target names its Terraform catalog (e1_bank_dev, e1_bank_prod), so a
+    # new target without one fails at deploy instead of writing to a catalog that doesn't exist.
+    description: Unity Catalog catalog for this target (set per target)
   max_files:
     description: Quota guard, maximum files downloaded per run
     default: "10"

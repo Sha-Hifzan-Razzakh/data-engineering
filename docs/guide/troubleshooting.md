@@ -57,7 +57,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Invalid value: pass --target-dsn or set E1BANK_DSN` | No target database | `export E1BANK_DSN=postgresql://e1bank:change-me@localhost:5432/e1bank` (see `.env.example`) or pass `--target-dsn` / `--dsn` |
+| `Invalid value: pass --target-dsn or set E1BANK_DSN` | No target database | `export E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank` (see `.env.example`) or pass `--target-dsn` / `--dsn` |
 | `RuntimeError: Set E1BANK_DSN or pass a DSN to de_core.state.migrate` | Alembic run directly without a DSN | Use `engine db upgrade --dsn …` |
 | `UndefinedTable: relation "ctl.pipeline" does not exist` | Migrations not applied | `engine db upgrade` |
 | `Invalid value: src and replay schemas missing: run \`engine db upgrade\` first` | Same, for the replay | `engine db upgrade` |
@@ -241,6 +241,8 @@ for the tables named here, the [control schema reference](control-schema-referen
 | Downstream tasks skipped, `ALERT {"kind": …quality gate…}` | The upstream returned a code in `short_circuit_on_return_code` (3) | Handle as [return code 3](#return-code-3) |
 | A DAG doesn't appear | Its YAML fails validation (`DagSpecError` names the file and field) | `pytest tests/e1/orchestration -q` (no Airflow needed) shows it; `pytest tests/airflow -q` with Airflow installed checks the built DAGs |
 | `e1_gold_daily` never runs | It runs on asset updates, not a clock | Trigger it, or check the upstream DAGs publish `e1/silver/berka` and `e1/silver/fx_rate_daily` |
+| Callables fail with `connection refused` on `localhost:5432` | The Airflow containers got a `localhost` DSN: the image is older than the compose override, or `AIRFLOW_E1BANK_DSN` names `localhost` | `docker-compose.airflow.yml` sets `E1BANK_DSN` to the `postgres` service; start it together with `docker-compose.yml`, and point `AIRFLOW_E1BANK_DSN` at a host the containers can reach |
+| `e1_dld_daily` can't archive a file (`PermissionError` under `_archive/`) | The containers run as `AIRFLOW_UID`, which can't write the mounted `data/landing/dld` | On Linux set `AIRFLOW_UID=$(id -u)` in `.env` |
 
 ---
 
@@ -248,7 +250,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `{"error": {"code": "DB_UNAVAILABLE", "message": "no database configured: set INSPECT_DSN (or E1_DSN)"}}`; nav shows `API: …` in red | No DSN. The Inspector reads `INSPECT_DSN`, then `E1_DSN`, **not** `E1BANK_DSN` | `export INSPECT_DSN=$E1BANK_DSN` or `de-inspect serve --dsn …` |
+| `{"error": {"code": "DB_UNAVAILABLE", "message": "no database configured: set INSPECT_DSN (or E1_DSN)"}}`; nav shows `API: …` in red | No DSN. The Inspector reads `INSPECT_DSN`, then `E1BANK_DSN` (then the deprecated `E1_DSN`), and none is set where the server runs | `export E1BANK_DSN=…` (or `INSPECT_DSN`), or `de-inspect serve --dsn …` |
 | `/health` returns `{"status":"ok","db":"error",…}` | Database unreachable | Check the DSN and Postgres |
 | `{"error": {"code": "UNAUTHORIZED", "message": "missing or wrong X-API-Key"}}` | `INSPECT_API_KEY` is set | Type the key in the nav's "API key" box, or send header `X-API-Key` |
 | `http://localhost:8090/` returns 404 | `inspector/dist` not built, so the app is not mounted | `make inspect-app` (or `make inspect`), or use the Docker image |
@@ -285,3 +287,4 @@ for the tables named here, the [control schema reference](control-schema-referen
 | CI `contracts` job: `--check` fails | `contracts/e1/*.odcs.yaml` or `spark/e1_p6/sql/governance.sql` are stale | `python -m e1.contracts.generate` and `python -m e1.governance.policy`, commit the output |
 | CI `secrets` job fails | gitleaks found a secret | Remove it from the history; never commit `.env` |
 | `ruff format --check` fails | Formatting | `make format` |
+| `mypy`: `numpy/__init__.pyi: error: Type statement is only supported in Python 3.12 and greater` | A mypy config targeting 3.11 (numpy 2.5 stubs use 3.12 syntax) | The repo sets `[tool.mypy] python_version = "3.12"`; make sure you run mypy from the repo root so it reads `pyproject.toml` |

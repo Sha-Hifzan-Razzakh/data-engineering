@@ -394,7 +394,7 @@ bank. The outputs below are real. For a full local setup (Docker Postgres, `.env
 **1. Point at a database and migrate.**
 
 ```bash
-export E1BANK_DSN=postgresql://e1bank:change-me@localhost:5432/e1bank
+export E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank
 engine db upgrade
 ```
 

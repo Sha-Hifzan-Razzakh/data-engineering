@@ -160,7 +160,9 @@ a weekly plan and opens an issue on drift. Nothing in CI runs `apply`.
 The bundle [`spark/e1_p6/databricks.yml`](../../../spark/e1_p6/databricks.yml)
 (`e1-p6-governance`; targets `dev` → `e1_bank_dev`, `prod` → `e1_bank_prod`). Variables:
 `catalog`, `salt_mode` (`table` default, or `constant`), `retention_mode` (`--dry-run` default,
-or `--execute`), `source_root`.
+or `--execute`), `source_root`. `source_root` has no default and is required on every deploy:
+the storage account name ends in a random suffix, so take it from the Terraform output
+`lake_urls.landing` and pass it with `--var` (or export `BUNDLE_VAR_source_root`).
 
 ```bash
 python -m e1.catalog.export --dsn "$E1BANK_DSN" --out data/export      # needs pyarrow

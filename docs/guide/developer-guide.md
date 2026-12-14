@@ -131,9 +131,8 @@ Rules the code follows:
 
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Python 3.11+ (CI uses 3.12)
-make install                                     # pip install -e ".[dev]" + pre-commit install
-pip install -e ".[dev,api]"                      # what CI installs (adds the Inspector API)
-cp .env.example .env                             # then edit; never commit .env
+make install                                     # pip install -e ".[dev,api]" (as CI) + pre-commit install
+cp .env.example .env                             # works locally as is; never commit .env
 make up                                          # Postgres from docker-compose.yml
 make lint types test
 ```
@@ -146,10 +145,10 @@ Make targets:
 
 | Target | Runs |
 |---|---|
-| `make install` | `pip install -e ".[dev]"`, `pre-commit install` |
+| `make install` | `pip install -e ".[dev,api]"`, `pre-commit install` |
 | `make lint` | `ruff check .`, `ruff format --check .` |
 | `make format` | `ruff check --fix .`, `ruff format .` |
-| `make types` | `mypy` (strict, packages `de_core` and `e1`) |
+| `make types` | `mypy` (strict, packages `de_core` and `e1`, `python_version = "3.12"` as CI) |
 | `make test` / `make test-slow` | `pytest` / `pytest --run-slow` |
 | `make up` / `make down` | `docker compose up -d` / `down` |
 | `make inspect-app`, `inspect-demo`, `inspect`, `inspect-up` | Inspector build, demo database, serve, Docker (see the [Inspector guide](inspector-user-guide.md)) |
