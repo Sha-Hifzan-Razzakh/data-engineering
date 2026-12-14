@@ -315,7 +315,7 @@ Every request runs in a read-only transaction from a small connection pool (5 co
 | `GET /accounts/{account_sk}/balance` | `Balance`: account, region, frequency, card type, loan flag, latest closing balance in CZK and AED, owner, `masked` | 404 outside the caller's regions |
 | `GET /accounts/{account_sk}/transactions?limit=&cursor=` | `TransactionPage`: items, `limit`, `next_cursor` | Keyset paging; 400 on a bad cursor |
 | `GET /segments?month=&region=` | `SegmentReport`: cells, region totals, suppression note | Analysts see their regions only |
-| `GET /complaints/summary` | 501 | Placeholder |
+| `GET /complaints/summary?month=&product=` | `ComplaintSummary`: `month`, `totals` and `by_product` (complaint count, `timely_pct`, disputed, with narrative) for complaints received in one month, from `gold.fact_complaint` (P2 CFPB gold) | `month` is any day of the month, default the latest month received. Same numbers for every role (US data, no region scope). 503 until the P2 CFPB pipeline has built `gold.fact_complaint` |
 
 Roles: `data_engineer` sees stored values; `analyst` and `auditor` get masked ids, birth
 date as 1 January and gender null; an analyst token with regions sees only those regions.
@@ -347,7 +347,15 @@ $ curl -s -H "Authorization: Bearer $PRAGUE" localhost:8077/accounts/3/balance
 $ curl -s -H "Authorization: Bearer $ENG" "localhost:8077/accounts/1/transactions?limit=2"
 {"items":[{"trans_id":100,"date":"2021-01-01","direction":"credit","operation":"cash credit","category":"unspecified","counterparty_bank":null,"amount_czk":"1000.00","amount_aed":"153.60","signed_amount_aed":"153.60","balance_aed":"153.60"},{"trans_id":102,...}],"limit":2,"next_cursor":"MjAyMTAxMDM6MTAy"}
 $ curl -s -H "Authorization: Bearer $ENG" localhost:8077/complaints/summary
-{"detail":"complaints summary arrives with P2 gold (E1-PR-16)"}
+{"detail":"gold.fact_complaint does not exist: run the P2 CFPB pipeline first"}
+```
+
+The P1 fixture bank has no CFPB gold, hence the 503. Once the P2 CFPB pipeline has run, the
+same call returns the latest month (this output is from four test complaints):
+
+```console
+$ curl -s -H "Authorization: Bearer $ENG" "localhost:8077/complaints/summary?month=2024-01-01"
+{"month":"2024-01-01","totals":{"complaint_count":4,"timely_pct":"66.67","disputed_count":1,"with_narrative_count":2},"by_product":[{"complaint_count":3,"timely_pct":"50.00","disputed_count":1,"with_narrative_count":1,"product":"Mortgage"},{"complaint_count":1,"timely_pct":"100.00","disputed_count":0,"with_narrative_count":1,"product":"Credit card"}],"note":"CFPB complaints received in the month; US data, so region scopes do not apply. timely_pct counts only complaints that carry a timely-response flag."}
 ```
 
 The masked `account_id` depends on the salt, so yours will differ. Account 3 is in north
@@ -423,8 +431,6 @@ $ pytest tests/e1/recovery tests/e1/serving tests/e1/governance tests/e1/contrac
   P2 to P5 tables (for example `silver.complaint.narrative`, `silver.dld_broker.phone` and
   `email`, `gold.dim_counterparty`) and `gold.agg_customer_segment` are not in the catalog, so
   they get no Unity Catalog mask, contract or backup.
-- `GET /complaints/summary` returns 501 with "arrives with P2 gold (E1-PR-16)", but
-  `gold.fact_complaint` and `gold.agg_complaint_month` exist now.
 - `gov.contract_test_result`, `gov.cost_daily` and `gov.drift_check` are created, but nothing
   writes them yet.
 - `salt_mode = table` needs Unity Catalog to let a mask read a table its caller cannot; this
