@@ -33,7 +33,7 @@ bundle, every task, every table, the rules, how to deploy and test it, and what 
 | DDL | [`spark/e1_p3/sql/`](../../../spark/e1_p3/sql/): `ingest_log.sql`, `bronze_trades.sql`, `silver_trade.sql`, `gold_market.sql`, `maintenance.sql` (`${catalog}` is substituted at run time) |
 | Source | `https://data.binance.vision/data/spot/{daily\|monthly}/trades/<SYMBOL>/<SYMBOL>-trades-<period>.zip` and its `.CHECKSUM` file |
 | Symbols (default) | `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT`, `XRPUSDT` |
-| Catalogs | `e1_bank_dev` (target `dev`), `e1_bank_prod` (target `prod`); default variable `e1_bank` |
+| Catalogs | `e1_bank_dev` (target `dev`), `e1_bank_prod` (target `prod`); no base default, so a new target must set `catalog` |
 | Schedule | `e1_p3_daily` 09:00 Asia/Dubai (gold by 10:00); `e1_p3_weekly_maintenance` Sunday 03:00 |
 | Run state | `ctl.p3_run` and friends, Delta tables in the same catalog (not the Postgres `ctl` schema) |
 | Runs locally here | Only the pure-Python parts and their tests. Spark and Databricks parts were not run here. |
@@ -76,7 +76,7 @@ flowchart LR
 
 | Variable | Default | dev | prod |
 | --- | --- | --- | --- |
-| `catalog` | `e1_bank` | `e1_bank_dev` | `e1_bank_prod` |
+| `catalog` | none (set per target) | `e1_bank_dev` | `e1_bank_prod` |
 | `max_files` | `"10"` | 10 | `"25"` |
 | `salt_buckets` | `"8"` | 8 | 8 |
 | `retention_hours` | `"168"` | 168 | 168 |

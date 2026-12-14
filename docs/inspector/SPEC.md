@@ -28,7 +28,7 @@ Rules:
 - Missing data is `null`, never `0`. Something the engine did not record is `null` plus, where the
   UI must explain it, a `"not_recorded"` string in the field's `_note`.
 - Times are ISO 8601 with offset. Durations are `*_ms` integers.
-- Settings (env): `INSPECT_DSN` (falls back to `E1_DSN`), `INSPECT_SHOW_PII` (default false),
+- Settings (env): `INSPECT_DSN` (falls back to `E1BANK_DSN`, then the deprecated `E1_DSN`), `INSPECT_SHOW_PII` (default false),
   `INSPECT_API_KEY` (optional; when set every `/api` call needs header `X-API-Key`), `INSPECT_REPO_ROOT`
   (to find `specs/` and `airflow/config/dags/`; default: the repo root).
 

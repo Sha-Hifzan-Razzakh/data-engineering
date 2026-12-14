@@ -780,7 +780,7 @@ dependency.
 
 | Variable | Default | dev | prod | Meaning |
 |---|---|---|---|---|
-| `catalog` | `e1_bank` | `e1_bank_dev` | `e1_bank_prod` | Unity Catalog catalog |
+| `catalog` | none (required per target) | `e1_bank_dev` | `e1_bank_prod` | Unity Catalog catalog; the Terraform catalogs. A new target must set it |
 | `max_files` | `"10"` | | `"25"` | Quota guard: most files downloaded per run |
 | `salt_buckets` | `"8"` | | | Salted two-stage daily aggregates in gold; `"0"` turns salting off |
 | `retention_hours` | `"168"` | | | VACUUM retention; 168 is the minimum the task accepts |
@@ -802,7 +802,7 @@ The `dev` target uses `mode: development`, which prefixes resource names and pau
 | `catalog` | none; `dev`: `e1_bank_dev`, `prod`: `e1_bank_prod` | Target catalog (matches Terraform) |
 | `salt_mode` | `table` | How id masks get their salt: `table` (`gov.hash_salt`) or `constant` (from Key Vault, injected at apply time) |
 | `retention_mode` | `--dry-run` | `--dry-run` (count only) or `--execute` |
-| `source_root` | **none, no target sets it** | Folder written by `python -m e1.catalog.export`, for example `abfss://landing@<account>.dfs.core.windows.net/export`. Pass `--var source_root=...` |
+| `source_root` | **none, required on every deploy** | Folder written by `python -m e1.catalog.export`, for example `abfss://landing@<account>.dfs.core.windows.net/export`. The storage account name has a random suffix (Terraform output `lake_urls.landing`), so there is no default: pass `--var source_root=...` or set `BUNDLE_VAR_source_root` |
 
 | Job | Schedule (Asia/Dubai) | Tasks |
 |---|---|---|
@@ -846,34 +846,37 @@ settings from `envs/dev.backend.hcl` (copy `envs/dev.backend.hcl.example`: `reso
 ### .env.example
 
 Copy it to `.env` (git-ignored). Docker Compose reads `.env` automatically; your shell does not,
-so export what the CLIs need (`set -a; . ./.env; set +a`).
+so export what the CLIs need (`set -a; . ./.env; set +a`). `.env.example` lists **every**
+environment variable the repo reads, each with a comment; optional ones are commented out and
+show their default. `tests/test_env_example.py` scans the code and config files and fails when a
+variable is read but missing from `.env.example`, or listed but read by nothing.
+
+The set (uncommented) entries:
 
 | Variable | Example value | Read by |
 |---|---|---|
-| `E1BANK_USER` | `e1bank` | `docker-compose.yml` (`POSTGRES_USER`, default `e1bank`), `docker-compose.inspector.yml` |
-| `E1BANK_PASSWORD` | `change-me` | `docker-compose.yml` (`POSTGRES_PASSWORD`, default `e1bank`), `docker-compose.inspector.yml` |
-| `E1BANK_DB` | `e1bank` | `docker-compose.yml` (`POSTGRES_DB`, default `e1bank`), `docker-compose.inspector.yml` |
-| `E1BANK_DSN` | `postgresql://e1bank:change-me@localhost:5432/e1bank` | Every `engine` command, Alembic, `${E1BANK_DSN}` in the P1 config, Airflow task callables, the gold API (fallback), the streaming jobs |
-| `E1_TEST_DSN` | (commented) `postgresql://postgres:postgres@localhost:5432/postgres` | `tests/conftest.py`: use this server instead of a temporary cluster |
-| `AIRFLOW_UID` | `50000` | `docker-compose.airflow.yml` (container user) |
-| `AIRFLOW_FERNET_KEY` | empty | Airflow `AIRFLOW__CORE__FERNET_KEY` (encrypts connections) |
+| `E1BANK_USER` | `e1bank` | `docker-compose.yml` (`POSTGRES_USER`, default `e1bank`), `docker-compose.inspector.yml`, `docker-compose.airflow.yml` |
+| `E1BANK_PASSWORD` | `e1bank` | `docker-compose.yml` (`POSTGRES_PASSWORD`, default `e1bank`), `docker-compose.inspector.yml`, `docker-compose.airflow.yml` |
+| `E1BANK_DB` | `e1bank` | `docker-compose.yml` (`POSTGRES_DB`, default `e1bank`), `docker-compose.inspector.yml`, `docker-compose.airflow.yml` |
+| `E1BANK_DSN` | `postgresql://e1bank:e1bank@localhost:5432/e1bank` | Every `engine` command, Alembic, `${E1BANK_DSN}` in the P1 config, P2 task callables, the gold API and the Inspector (fallbacks), the streaming jobs |
+| `DUBAI_PULSE_CLIENT_ID`, `DUBAI_PULSE_CLIENT_SECRET` | empty | DLD API credentials (only for `mode: api`) |
+| `AIRFLOW_UID` | `50000` | `docker-compose.airflow.yml` (container user; on Linux use `id -u` so the containers can write `airflow/logs` and `data/landing/dld`) |
+| `AIRFLOW_FERNET_KEY` | empty | Airflow `AIRFLOW__CORE__FERNET_KEY` |
 | `AIRFLOW_JWT_SECRET` | `change-me` | Airflow `AIRFLOW__API_AUTH__JWT_SECRET` (default `local-only-change-me`) |
-| `AIRFLOW_CONN_E1BANK_POSTGRES` | JSON | Airflow connection `e1bank_postgres` |
-| `AIRFLOW_CONN_CFPB_API` | JSON | Airflow connection `cfpb_api` |
-| `AIRFLOW_CONN_FDIC_API` | JSON | Airflow connection `fdic_api` |
-| `AIRFLOW_CONN_ECB_API` | JSON | Airflow connection `ecb_api` |
-| `AIRFLOW_CONN_DUBAI_PULSE_API` | JSON | Airflow connection `dubai_pulse_api` |
 
-> No code reads the `AIRFLOW_CONN_*` connections today: the task callables read `E1BANK_DSN`
-> (`e1.p2.common.target_dsn`). The Airflow containers get `.env` through `env_file`, so they see
-> the same `E1BANK_DSN`, whose host is `localhost` in `.env.example`. Inside the containers the
-> base Postgres is reachable as `postgres:5432` (when both compose files run together), so set
-> the container value to `postgresql://e1bank:<password>@postgres:5432/e1bank` (for example with
-> an `environment:` override). Not run here.
+The password `e1bank` is the same everywhere a default exists: the compose files, the Makefile
+`INSPECT_DSN`, and the streaming jobs' built-in DSN (`postgresql://e1bank:e1bank@localhost:5432/e1bank`).
+A copied `.env.example` therefore works with all of them. Change `E1BANK_PASSWORD` and the
+password in `E1BANK_DSN` together, before the first `make up` (the volume keeps the password it
+was created with), and on anything but a local machine.
 
-> The compose default password is `e1bank`, but `.env.example` sets `change-me`. Defaults that
-> assume `e1bank` (the Makefile `INSPECT_DSN`, the streaming jobs' built-in DSN) break once you
-> copy `.env.example`. Keep them in step or set the DSN variables explicitly.
+Inside the Airflow containers `docker-compose.airflow.yml` sets `E1BANK_DSN` itself (the
+`environment:` block wins over `env_file`), because the `.env` value names `localhost`, which in
+a container is the container: the default is
+`postgresql://${E1BANK_USER}:${E1BANK_PASSWORD}@postgres:5432/${E1BANK_DB}` (the base file's
+`postgres` service), and `AIRFLOW_E1BANK_DSN` replaces it to use a database outside compose. The
+callables read `E1BANK_DSN` and the API URLs in their pipeline specs; Airflow connections
+(`AIRFLOW_CONN_*`) are not used, so `.env.example` declares none.
 
 ### Pipeline engine and tests
 
@@ -893,7 +896,8 @@ so export what the CLIs need (`set -a; . ./.env; set +a`).
 |---|---|---|
 | `E1_DAG_CONFIG_DIR` | `airflow/config/dags`, else `/opt/airflow/e1config/dags` | Where the DAG factory reads DAG specs |
 | `E1_ALERT_WEBHOOK` | none | Slack or Teams incoming webhook for `alert` hooks, quality-gate and deadline alerts; alerts always go to the log too |
-| `E1_DLD_LANDING` | `<repo>/data/landing/dld` | DLD landing root |
+| `E1_DLD_LANDING` | `<repo>/data/landing/dld` | DLD landing root. The Airflow containers set it to `/opt/repo/data/landing/dld`, where `./data/landing/dld` is mounted |
+| `AIRFLOW_E1BANK_DSN` | the compose `postgres` service | `E1BANK_DSN` inside the Airflow containers |
 | `DUBAI_PULSE_BASE_URL` | `https://api.dubaipulse.gov.ae` | DLD API host (`${...}` in the DLD config) |
 | `DUBAI_PULSE_TOKEN_URL` | Dubai Pulse token URL | OAuth token endpoint |
 | `DUBAI_PULSE_CLIENT_ID`, `DUBAI_PULSE_CLIENT_SECRET` | empty | OAuth credentials (only for `mode: api`) |
@@ -906,8 +910,8 @@ so export what the CLIs need (`set -a; . ./.env; set +a`).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INSPECT_DSN` | falls back to `E1_DSN` | Database to inspect. Note the fallback is `E1_DSN`, **not** `E1BANK_DSN` |
-| `E1_DSN` | none | Fallback for `INSPECT_DSN` (nothing else in the repo reads it) |
+| `INSPECT_DSN` | falls back to `E1BANK_DSN` | Database to inspect; when unset the Inspector reads the same database as every other tool |
+| `E1_DSN` | none | **Deprecated** alias, read only when `INSPECT_DSN` and `E1BANK_DSN` are both unset (with a `DeprecationWarning`) |
 | `INSPECT_SHOW_PII` | `false` | `1`, `true`, `yes`, `on` show PII columns unmasked |
 | `INSPECT_API_KEY` | none | When set, every `/api` call needs header `X-API-Key` |
 | `INSPECT_REPO_ROOT` | the repo the package is installed from | Where `specs/` and `airflow/config/dags/` are read |
