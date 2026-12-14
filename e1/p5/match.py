@@ -136,12 +136,13 @@ def _run_locked(
         )
         return MatchRun(run_id, ReturnCode.FAILURE, names, exc.metrics.pairs, {}, details)
     write_pairs(conn, pairs, run_id)
-    log_step(conn, run_id, 2, "block", None, ReturnCode.SUCCESS, len(pairs), str(metrics.as_dict()))
+    block_message = json.dumps(metrics.as_dict(), default=str)
+    log_step(conn, run_id, 2, "block", None, ReturnCode.SUCCESS, len(pairs), block_message)
 
     scores = score_pairs(pairs, records, cfg.scoring, cfg.thresholds)
     write_scores(conn, scores, run_id)
     decisions = decision_counts(scores)
-    log_step(conn, run_id, 3, "score", None, ReturnCode.SUCCESS, len(scores), str(decisions))
+    log_step(conn, run_id, 3, "score", None, ReturnCode.SUCCESS, len(scores), json.dumps(decisions))
 
     forced = apply_decisions(conn, run_id)
     log_step(conn, run_id, 4, "decide", None, ReturnCode.SUCCESS, forced, None)
