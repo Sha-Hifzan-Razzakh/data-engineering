@@ -1,0 +1,50 @@
+# P3 treasury lakehouse: Databricks bundle
+
+Epic 1, project P3. This bundle deploys the `e1_p3_daily` job to Databricks (Free Edition or
+Azure Databricks). E1-PR-20 implements the first task, `download_and_verify`; later PRs add
+`bronze_autoloader` (PR-21), `silver_trades` (PR-22), `gold_market` (PR-23) and `optimize` (PR-24).
+
+## What the first task does
+
+1. Plans files: yesterday's daily file per symbol (`mode=daily`), or one month per symbol
+   (`mode=monthly_backfill`, `month=YYYY-MM`; empty month means every complete month from 2024-01).
+2. Skips files already `verified` or `loaded` in `bronze.binance__ingest_log`, then applies the
+   quota guard (`max_files`, 10 in dev, 25 in prod). Deferred files are fetched by the next run.
+3. Downloads each ZIP and its `.CHECKSUM` from `data.binance.vision` with retries on 429/5xx.
+4. Checksum gate: only a ZIP whose SHA-256 matches lands in
+   `/Volumes/<catalog>/bronze/landing/binance/<symbol>/<period>/` (written to a temporary name,
+   then renamed). Mismatches are logged as `CHECKSUM_MISMATCH`, absent checksums as
+   `MISSING_CHECKSUM`; neither reaches the volume.
+5. Records every file, its line count and time unit (`ms`, or `us` for 2025+ files) in the ingest log.
+
+## Deploy
+
+```bash
+pip install build                        # the bundle builds the repo wheel
+export DATABRICKS_HOST=https://<workspace-host>
+export DATABRICKS_TOKEN=<personal-access-token>   # or `databricks auth login`
+cd spark/e1_p3
+databricks bundle validate -t dev
+databricks bundle deploy -t dev
+databricks bundle run e1_p3_daily -t dev --params mode=monthly_backfill,month=2024-01
+```
+
+Targets: `dev` (catalog `e1_bank_dev`, development mode pauses the schedule) and `prod`
+(catalog `e1_bank_prod`, 09:00 Asia/Dubai). The job allows one run at a time and stops after
+60 minutes.
+
+## Open questions
+
+- **Free Edition outbound access:** whether serverless compute on Free Edition can reach
+  `data.binance.vision`. If it can't, download on a laptop with the same code
+  (`e1.p3.landing`) and upload with `databricks fs cp <file> dbfs:/Volumes/<catalog>/bronze/landing/binance/...`.
+- **Serverless environment spec:** `environment_version: "2"` and the wheel dependency path are
+  written from the bundle docs; confirm with `databricks bundle validate` on first deploy.
+- **Header row:** the task detects a header line if present; Binance trade CSVs are expected
+  to have none (confirm on first pull).
+
+## Tests
+
+`tests/e1/p3/test_landing.py` covers URL building, checksum parsing, the tampered-ZIP rejection,
+period choice, the quota guard, time-unit detection, retries, and that only verified files
+reach the volume. No Spark or network needed: `PYTHONPATH=. pytest tests/e1/p3`.

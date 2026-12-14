@@ -1,0 +1,76 @@
+# Databricks Asset Bundle for P3, the treasury lakehouse (E1-PR-20).
+# Only download_and_verify is implemented here; later PRs add the remaining tasks:
+#   bronze_autoloader (PR-21) -> silver_trades (PR-22) -> gold_market (PR-23) -> optimize (PR-24)
+bundle:
+  name: e1-p3-treasury-lakehouse
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for this target
+    default: e1_bank
+  max_files:
+    description: Quota guard, maximum files downloaded per run
+    default: "10"
+
+artifacts:
+  repo_wheel:
+    type: whl
+    path: ../..  # repo root: packages e1 and de_core
+    build: python -m build --wheel
+
+resources:
+  jobs:
+    e1_p3_daily:
+      name: e1_p3_daily
+      schedule:
+        quartz_cron_expression: "0 0 9 * * ?"  # 09:00 Dubai, gold by 10:00
+        timezone_id: Asia/Dubai
+      max_concurrent_runs: 1
+      timeout_seconds: 3600  # stop any run that passes 60 minutes
+      tags:
+        epic: e1
+        project: p3
+      parameters:
+        - name: symbols
+          default: BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT
+        - name: mode
+          default: daily  # daily | monthly_backfill
+        - name: month
+          default: ""  # YYYY-MM for monthly_backfill; one month per run
+      environments:
+        - environment_key: p3_env
+          spec:
+            environment_version: "2"
+            dependencies:
+              - ../../dist/*.whl
+              - httpx>=0.27
+      tasks:
+        - task_key: download_and_verify
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/01_download_verify.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --mode
+              - "{{job.parameters.mode}}"
+              - --month
+              - "{{job.parameters.month}}"
+              - --max-files
+              - ${var.max_files}
+
+targets:
+  dev:
+    mode: development  # prefixes resource names and pauses schedules
+    default: true
+    variables:
+      catalog: e1_bank_dev
+  prod:
+    mode: production
+    variables:
+      catalog: e1_bank_prod
+      max_files: "25"
