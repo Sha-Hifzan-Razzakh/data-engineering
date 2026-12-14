@@ -3,6 +3,10 @@
 Each replay day runs as ONE database transaction: either every row of that day lands in ``src``
 and the clock moves, or nothing does. Loans recorded as finished (A or B) are inserted as
 running (A as C, B as D) and switched to their recorded status on their maturity date.
+
+The same transaction writes the day's business events to ``src.outbox`` (AccountOpened,
+TransactionPosted, LoanStatusChanged), so an event exists if and only if its change committed.
+Debezium's outbox event router publishes them to ``e1bank.events.account``.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ LOAD_ORDER = (
     "card",
 )
 SRC_TABLES = (
+    "outbox",
     "card",
     "loan",
     "transaction",
@@ -53,6 +58,52 @@ DERIVE_SQL = (
                                            ELSE final_status END,
          maturity_date = (granted_date + make_interval(months => duration))::date""",
     "ANALYZE replay.account, replay.client, replay.transaction, replay.loan, replay.card",
+)
+
+# Business events, written after the day's changes and in their order (an account's
+# AccountOpened before its first TransactionPosted), so the outbox's WAL order is the event
+# order. Payload fields follow the P4 columns tab; amounts stay text to avoid float rounding.
+OUTBOX_STATEMENTS: tuple[str, ...] = (
+    """INSERT INTO src.outbox (aggregate_type, aggregate_id, event_type, event_version, payload)
+       SELECT 'account', a.account_id::text, 'AccountOpened', 1,
+              jsonb_build_object(
+                  'account_id', a.account_id,
+                  'district_id', a.district_id,
+                  'owner_client_id', d.client_id,
+                  'opened_date', a.opened_date::text,
+                  'replay_date', %(day)s::date::text)
+       FROM src.account a
+       JOIN src.disposition d ON d.account_id = a.account_id AND d.type = 'OWNER'
+       WHERE a.opened_date = %(day)s
+       ORDER BY a.account_id""",
+    """INSERT INTO src.outbox (aggregate_type, aggregate_id, event_type, event_version, payload)
+       SELECT 'account', t.account_id::text, 'TransactionPosted', 1,
+              jsonb_build_object(
+                  'trans_id', t.trans_id,
+                  'account_id', t.account_id,
+                  'trans_date', t.trans_date::text,
+                  'type', t.type,
+                  'k_symbol', t.k_symbol,
+                  'amount', t.amount::text,
+                  'balance_after', t.balance::text,
+                  'replay_date', %(day)s::date::text)
+       FROM src.transaction t
+       WHERE t.trans_date = %(day)s
+       ORDER BY t.trans_id""",
+    # The maturity flip above ran in this transaction; replay.loan knows both statuses.
+    """INSERT INTO src.outbox (aggregate_type, aggregate_id, event_type, event_version, payload)
+       SELECT 'account', r.account_id::text, 'LoanStatusChanged', 1,
+              jsonb_build_object(
+                  'loan_id', r.loan_id,
+                  'account_id', r.account_id,
+                  'old_status', r.insert_status,
+                  'new_status', r.final_status,
+                  'replay_date', %(day)s::date::text)
+       FROM replay.loan r
+       JOIN src.loan l ON l.loan_id = r.loan_id
+       WHERE r.maturity_date = %(day)s AND r.final_status IN ('A', 'B')
+         AND r.insert_status <> r.final_status AND l.status = r.final_status
+       ORDER BY r.loan_id""",
 )
 
 DAY_STATEMENTS: list[str] = [
@@ -92,6 +143,7 @@ DAY_STATEMENTS: list[str] = [
              FROM replay.transaction WHERE trans_date = %(day)s
              ORDER BY account_id, trans_id DESC) t
        WHERE a.account_id = t.account_id AND a.current_balance <> t.balance""",
+    *OUTBOX_STATEMENTS,
     "UPDATE src.replay_clock SET replay_date = %(day)s, advanced_at = now() WHERE id = 1",
 ]
 
@@ -202,6 +254,27 @@ def status(dsn: str) -> ReplayStatus:
         staged_transactions=int(staged[0]) if staged else 0,
         src_transactions=int(loaded[0]) if loaded else 0,
     )
+
+
+def prune_outbox(dsn: str, older_than_days: int = 7) -> int:
+    """Delete outbox rows older than ``older_than_days`` (the router ignores deletes).
+
+    Uses the replay clock, not wall time, so replayed history ages at replay speed.
+    Returns the number of rows deleted.
+    """
+    if older_than_days < 0:
+        raise ValueError("older_than_days must be zero or more")
+    with psycopg.connect(dsn) as conn:
+        _require_schema(conn)
+        deleted = conn.execute(
+            """DELETE FROM src.outbox o
+               USING src.replay_clock c
+               WHERE c.id = 1
+                 AND (o.payload->>'replay_date')::date < c.replay_date - %(days)s::int""",
+            {"days": older_than_days},
+        ).rowcount
+    log.info("pruned %s outbox rows older than %s replay days", deleted, older_than_days)
+    return deleted
 
 
 def _copy_entity(conn: psycopg.Connection, data_dir: Path, entity: str) -> int:

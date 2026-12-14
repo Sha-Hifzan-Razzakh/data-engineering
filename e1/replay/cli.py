@@ -61,6 +61,21 @@ def advance(
         typer.echo("nothing to replay: the clock is at the last staged day")
 
 
+@app.command("prune-outbox")
+def prune_outbox(
+    older_than_days: Annotated[
+        int, typer.Option("--older-than-days", min=0, help="Keep this many replay days")
+    ] = 7,
+    dsn: DsnOption = None,
+) -> None:
+    """Delete outbox events older than N replay days (Debezium has already published them)."""
+    try:
+        deleted = engine.prune_outbox(_dsn(dsn), older_than_days)
+    except engine.ReplayError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"pruned {deleted:,} outbox row(s)")
+
+
 @app.command()
 def status(dsn: DsnOption = None) -> None:
     """Show the replay clock and how much is left."""

@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "AccountOpened",
+  "namespace": "e1bank.events",
+  "doc": "An account was opened in the replayed core-banking system (outbox event, version 1).",
+  "fields": [
+    {"name": "account_id", "type": "int", "doc": "Berka account id"},
+    {"name": "district_id", "type": "int", "doc": "Branch district of the account"},
+    {"name": "owner_client_id", "type": "int", "doc": "Client with role owner"},
+    {"name": "opened_date", "type": "string", "doc": "Opening date, ISO date, shifted by 28 years"},
+    {"name": "replay_date", "type": "string", "doc": "Replay clock when the event was written, ISO date"}
+  ]
+}
