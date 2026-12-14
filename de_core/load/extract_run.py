@@ -21,7 +21,7 @@ from de_core.config import LoadedConfig, apply
 from de_core.config.models import ResolvedEntity
 from de_core.errors import ConfigError, ReturnCode
 from de_core.extract.base import create_source
-from de_core.extract.postgres import PostgresSource, SourceSnapshot
+from de_core.extract.postgres import PostgresSource, SourceSnapshot, WatermarkWindow
 from de_core.load.bronze import append_batch, ensure_bronze
 from de_core.metadata import ColumnInfo, discover_tables
 
@@ -118,14 +118,37 @@ def run_extract(
     entities: Sequence[str] | None = None,
     advance_watermark: bool = False,
     app_role: str | None = None,
+    run_id: int | None = None,
+    start_step: int = 1,
+    backfill: tuple[datetime | None, datetime | None] | None = None,
 ) -> ExtractRunResult:
-    """Extract the selected entities into bronze; returns per-entity counts and the run id."""
+    """Extract the selected entities into bronze; returns per-entity counts and the run id.
+
+    Standalone, this opens and closes its own ``ctl.run``. The engine (``de_core.engine``)
+    passes its own ``run_id`` instead: then the run is neither opened nor closed here, step
+    numbers start at ``start_step``, and ``backfill`` (``(from, to]``, either end optional)
+    replaces the watermark window for a backfill.
+    """
     cfg = loaded.config
     if cfg.source.type != "postgres":
         raise ConfigError(f"run_extract reads postgres sources, not {cfg.source.type!r}")
     selected = _selected(loaded, entities)
-    params = {"mode": "extract", "entities": [e.name for e in selected]}
+    if advance_watermark and backfill is not None:
+        raise ConfigError("a backfill window never advances the watermark")
     with psycopg.connect(target_dsn, autocommit=True, application_name="de_core.load") as tgt:
+        if run_id is not None:
+            return _extract(
+                loaded,
+                tgt,
+                run_id,
+                selected,
+                source_dsn,
+                advance_watermark,
+                app_role,
+                start_step=start_step,
+                backfill=backfill,
+            )
+        params = {"mode": "extract", "entities": [e.name for e in selected]}
         apply(tgt, loaded)
         run_id = _open_run(tgt, loaded, params)
         try:
@@ -150,6 +173,9 @@ def _extract(
     source_dsn: str | None,
     advance_watermark: bool,
     app_role: str | None,
+    *,
+    start_step: int = 1,
+    backfill: tuple[datetime | None, datetime | None] | None = None,
 ) -> ExtractRunResult:
     cfg = loaded.config
     pid = cfg.pipeline.id
@@ -167,10 +193,18 @@ def _extract(
             )
         result = ExtractRunResult(run_id, snap.cutoff, snap.snapshot_id, ReturnCode.NO_NEW_DATA)
         with tgt.transaction():  # every entity lands, or none does
-            for step_no, ent in enumerate(selected, start=1):
+            for step_no, ent in enumerate(selected, start=start_step):
                 result.entities.append(
                     _extract_entity(
-                        loaded, tgt, snap, run_id, step_no, ent, advance_watermark, app_role
+                        loaded,
+                        tgt,
+                        snap,
+                        run_id,
+                        step_no,
+                        ent,
+                        advance_watermark,
+                        app_role,
+                        backfill=backfill,
                     )
                 )
         if result.rows_written:
@@ -191,6 +225,8 @@ def _extract_entity(
     ent: ResolvedEntity,
     advance_watermark: bool,
     app_role: str | None,
+    *,
+    backfill: tuple[datetime | None, datetime | None] | None = None,
 ) -> EntityExtract:
     cfg = loaded.config
     pid = cfg.pipeline.id
@@ -204,6 +240,11 @@ def _extract_entity(
         last_watermark=_last_watermark(tgt, pid, ent.name),
     )
     assert isinstance(source, PostgresSource)
+    if backfill is not None and source.window is not None:  # ignore the stored watermark
+        assert snap.cutoff is not None
+        from_ts, to_ts = backfill
+        to_dt = snap.cutoff if to_ts is None else min(to_ts, snap.cutoff)
+        source.window = WatermarkWindow(source.window.column, from_ts, to_dt)
     if source.stats.new_columns:
         log.warning(
             "unmapped new source columns",

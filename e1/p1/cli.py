@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -10,7 +12,7 @@ from typing import Annotated
 import typer
 
 from de_core.config import LoadedConfig, load_config
-from de_core.errors import DeCoreError, ReturnCode
+from de_core.errors import DeCoreError, LockNotAcquiredError, ReturnCode
 
 fx_app = typer.Typer(help="ECB reference rates to daily AED rates", no_args_is_help=True)
 gold_app = typer.Typer(help="Gold layer builds", no_args_is_help=True)
@@ -33,6 +35,19 @@ def _load(pipeline: Path, dsn: str) -> LoadedConfig:
     env = {**os.environ}
     env.setdefault("E1BANK_DSN", dsn)
     return load_config(pipeline, env=env)
+
+
+@contextmanager
+def _locked(loaded: LoadedConfig, dsn: str, what: str) -> Iterator[None]:
+    """Hold the pipeline's run lock (shared with ``engine run``); exit 2 if a run holds it."""
+    from de_core.engine.lock import pipeline_lock
+
+    try:
+        with pipeline_lock(dsn, loaded.config.pipeline.id):
+            yield
+    except LockNotAcquiredError as exc:
+        typer.echo(f"{what} skipped: {exc}", err=True)
+        raise typer.Exit(int(ReturnCode.NO_NEW_DATA)) from exc
 
 
 def _date(value: str | None, default: date) -> date:
@@ -87,11 +102,11 @@ def dims(
 
     try:
         dsn = _dsn(target_dsn)
-        result = build_dims(
-            _load(pipeline, dsn),
-            dsn=dsn,
-            as_of=None if as_of is None else _date(as_of, date.today()),
-        )
+        loaded = _load(pipeline, dsn)
+        with _locked(loaded, dsn, "gold dims"):
+            result = build_dims(
+                loaded, dsn=dsn, as_of=None if as_of is None else _date(as_of, date.today())
+            )
     except DeCoreError as exc:
         typer.echo(f"gold dims failed: {exc}", err=True)
         raise typer.Exit(int(ReturnCode.FAILURE)) from exc
@@ -119,11 +134,11 @@ def facts(
 
     try:
         dsn = _dsn(target_dsn)
-        result = build_facts(
-            _load(pipeline, dsn),
-            dsn=dsn,
-            as_of=None if as_of is None else _date(as_of, date.today()),
-        )
+        loaded = _load(pipeline, dsn)
+        with _locked(loaded, dsn, "gold facts"):
+            result = build_facts(
+                loaded, dsn=dsn, as_of=None if as_of is None else _date(as_of, date.today())
+            )
     except DeCoreError as exc:
         typer.echo(f"gold facts failed: {exc}", err=True)
         raise typer.Exit(int(ReturnCode.FAILURE)) from exc
