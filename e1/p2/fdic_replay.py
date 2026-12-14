@@ -3,6 +3,9 @@
 Understands the parts of the API the FDIC pipeline uses: ``offset``/``limit`` paging,
 ``filters=REPDTE:<YYYYMMDD>`` on ``/financials`` and ``filters=PROCDATE:[<date> TO *]`` on
 ``/history``. Responses are ``{"meta": {"total": N}, "data": [{"data": {...}, "score": 0}]}``.
+
+Used by the FDIC tests and by the inspector demo database (``de_core.inspect.demo``); the
+recorded records live in ``tests/e1/p2/fixtures`` (pass another folder as ``fixtures_dir``).
 """
 
 from __future__ import annotations
@@ -14,13 +17,13 @@ from typing import Any
 
 import httpx
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "e1" / "p2" / "fixtures"
 _PROCDATE = re.compile(r"^PROCDATE:\[(\d{4}-\d{2}-\d{2}) TO \*\]$")
 _REPDTE = re.compile(r"^REPDTE:(\d{8})$")
 
 
-def fixture(name: str) -> list[dict[str, Any]]:
-    data: list[dict[str, Any]] = json.loads((FIXTURES / f"fdic_{name}.json").read_text())
+def fixture(name: str, fixtures_dir: Path = FIXTURES) -> list[dict[str, Any]]:
+    data: list[dict[str, Any]] = json.loads((fixtures_dir / f"fdic_{name}.json").read_text())
     return data
 
 
@@ -34,11 +37,15 @@ class FdicReplay:
         financials: list[dict[str, Any]] | None = None,
         history: list[dict[str, Any]] | None = None,
         ignore_filters: bool = False,
+        fixtures_dir: Path = FIXTURES,
     ) -> None:
+        def recorded(name: str, given: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+            return given if given is not None else fixture(name, fixtures_dir)
+
         self.data = {
-            "institutions": institutions if institutions is not None else fixture("institutions"),
-            "financials": financials if financials is not None else fixture("financials"),
-            "history": history if history is not None else fixture("history"),
+            "institutions": recorded("institutions", institutions),
+            "financials": recorded("financials", financials),
+            "history": recorded("history", history),
         }
         self.ignore_filters = ignore_filters
         self.requests: list[httpx.Request] = []

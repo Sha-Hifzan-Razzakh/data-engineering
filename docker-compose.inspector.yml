@@ -1,0 +1,19 @@
+# Pipeline Inspector: read-only views of every E1 pipeline, run, entity, quarantine row and backfill.
+# Use with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.inspector.yml up -d inspector
+# then open http://localhost:8090/inspect/
+# INSPECT_DSN should point at a read-only role in production; the default uses the local e1bank database.
+services:
+  inspector:
+    build:
+      context: .
+      dockerfile: inspector/Dockerfile
+    image: e1-inspector:local
+    environment:
+      INSPECT_DSN: ${INSPECT_DSN:-postgresql://${E1BANK_USER:-e1bank}:${E1BANK_PASSWORD:-e1bank}@postgres:5432/${E1BANK_DB:-e1bank}}
+      INSPECT_SHOW_PII: ${INSPECT_SHOW_PII:-false}
+      INSPECT_API_KEY: ${INSPECT_API_KEY:-}
+    ports: ["8090:8090"]
+    depends_on:
+      postgres:
+        condition: service_healthy

@@ -11,10 +11,10 @@ import pytest
 from de_core.engine.backfill import count_duplicates
 from de_core.engine.lock import pipeline_lock
 from de_core.errors import ReturnCode
+from e1.p1.ecb_synth import write_synthetic_ecb
 from e1.p1.gold_dims import load_fx
 from e1.p2 import gold
 from tests.e1.p1.conftest import Bank, bank, silver_bank  # noqa: F401  (fixtures)
-from tests.e1.p1.ecb_synth import write_synthetic_ecb
 
 pytestmark = pytest.mark.db
 
