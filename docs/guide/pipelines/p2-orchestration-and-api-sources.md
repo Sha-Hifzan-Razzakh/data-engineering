@@ -458,8 +458,6 @@ SKIPPED [1] tests/airflow/test_dag_integrity.py:14: could not import 'airflow.sd
 - The `ctl_run_failed` failure hook only logs (`ctl.run status 4 pending engine support`). Its
   docstring still says the engine does not own `ctl.run`, but it does now (`engine run`); the
   hook was never wired to it.
-- `e1/orchestration/dag_spec.py` keeps its own copy of the return codes, with a note to switch
-  to `de_core.errors.ReturnCode`.
 - The Dubai Pulse API shape and several FDIC and DLD field names are marked "unverified:
   confirm on first pull" in the specs. The drift snapshot lists every field seen.
 - The Dubai Pulse host is a placeholder until access is granted.

@@ -7,7 +7,8 @@
   When either side has no city and no region, location is unknown and, with
   ``unknown_location: renormalise``, the name and token weights are rescaled to sum to 1.
 - Bands: ``auto_match`` at or above ``thresholds.auto_match``, ``review`` at or above
-  ``thresholds.review``, else ``no_match``. Reviewer decisions are applied in E1-PR-33.
+  ``thresholds.review``, else ``no_match``. Reviewer decisions then override the band in the
+  ``decide`` step (``e1.p5.review.apply_decisions``).
 
 Scores are rounded to 4 decimals, so reruns on the same inputs give identical rows.
 """

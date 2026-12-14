@@ -431,8 +431,8 @@ $ pytest tests/streaming --ignore=tests/streaming/spark
 - `cdc_to_silver` is not in `streaming.ops.consumer_lag.JOBS` (only `price_minute` and
   `balance_and_alerts`), so the scheduler does not sample its lag.
 - `price_minute` converts to AED at the 3.6725 peg only (USD products).
-- `streaming/coinbase/logs.py` says it will switch to `de_core.observe` once E1-PR-02 lands; it
-  has not been switched.
+- `streaming/coinbase/logs.py` has its own JSON log formatter; it does not use
+  `de_core.observe`.
 - The CDC block in [`streaming/README.md`](../../../streaming/README.md) writes
   `replay init --data-dir data/berka && replay advance --days 1` and
   `replay prune-outbox --older-than-days 7`. There is no `replay` command on the path; use

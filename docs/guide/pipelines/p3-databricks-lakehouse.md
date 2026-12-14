@@ -332,7 +332,4 @@ Central, which the sandbox network blocks.
 - Header rows: the task detects one if present; Binance trade CSVs are expected to have none.
 - Task duration is measured as the wall-clock time of the gold builds (job-level proxy), not
   per Spark task.
-- `e1/p3/landing.py` keeps its own small download retry; its docstring says it will switch to
-  `de_core.errors.retry` once that lands (it has).
-- The opening lines of [`spark/e1_p3/README.md`](../../../spark/e1_p3/README.md) still describe
-  only the first task as implemented; all five tasks are implemented.
+- `e1/p3/landing.py` keeps its own small download retry rather than `de_core.errors.retry`.
