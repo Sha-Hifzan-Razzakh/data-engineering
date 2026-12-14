@@ -32,12 +32,12 @@ def test_mask_rows() -> None:
 
 
 def test_settings_from_env() -> None:
-    s = Settings.from_env({"E1_DSN": "postgresql://e1", "INSPECT_SHOW_PII": "TRUE"})
+    s = Settings.from_env({"E1BANK_DSN": "postgresql://e1", "INSPECT_SHOW_PII": "TRUE"})
     assert s.dsn == "postgresql://e1" and s.show_pii is True and s.api_key is None
     s = Settings.from_env(
         {
             "INSPECT_DSN": "postgresql://inspect",
-            "E1_DSN": "postgresql://e1",
+            "E1BANK_DSN": "postgresql://e1",
             "INSPECT_API_KEY": "k",
             "INSPECT_REPO_ROOT": "/tmp",
             "INSPECT_CORS_ORIGINS": "http://localhost:5173, http://x",
