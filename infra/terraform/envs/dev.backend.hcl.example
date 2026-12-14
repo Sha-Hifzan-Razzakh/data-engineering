@@ -1,0 +1,5 @@
+# Copy to dev.backend.hcl (git-ignored) and fill in the state storage created during bootstrap.
+resource_group_name  = "e1bank-tfstate-rg"
+storage_account_name = "e1banktfstateXXXXX"
+container_name       = "tfstate"
+key                  = "e1/dev.terraform.tfstate"
