@@ -5,14 +5,19 @@
 
 1. standardise names, 2. block, 3. score and band, 4. apply reviewer decisions,
 5. cluster with stable counterparty ids (``silver.match_cluster``,
-``silver.counterparty_xref``, ``ctl.counterparty_event``), 6. queue and expire reviews.
+``silver.counterparty_xref``, ``ctl.counterparty_event``), 6. queue and expire reviews,
+7. survivorship and the SCD Type 2 golden records (``gold.dim_counterparty``,
+``dim_developer``, ``dim_broker``), 8. match metrics and the labelled-pair regression.
 
 A second run while one holds the lock exits with return code 2. Over the pair budget the
-run fails with return code 4 and nothing past the names is written.
+run fails with return code 4 and nothing past the names is written. A golden-record rule
+failure (M02, M03) fails the run with return code 4 and rolls step 7 back; precision below
+its band on the labelled set (M06) ends the run with return code 3.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
@@ -28,8 +33,10 @@ from e1.p2.common import target_dsn
 from e1.p5.blocking import PairBudgetExceeded, generate_pairs, write_pairs
 from e1.p5.cluster import MappingRuleError, run_clustering
 from e1.p5.common import pipeline_path, sql_path
+from e1.p5.golden import GoldenRuleError, run_golden
 from e1.p5.lock import pipeline_lock
 from e1.p5.match_config import MatchConfig, load_match_config
+from e1.p5.metrics import run_metrics
 from e1.p5.review import apply_decisions, queue_reviews
 from e1.p5.scoring import PairScore, score_pairs, write_scores
 from e1.p5.standardise import Standardiser, load_source_names, write_match_names
@@ -74,8 +81,13 @@ def decision_counts(scores: list[PairScore]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def run_match(conn: psycopg.Connection, cfg: MatchConfig | None = None) -> MatchRun:
-    """Run the matching steps on the current silver tables. ``conn`` must be autocommit."""
+def run_match(
+    conn: psycopg.Connection, cfg: MatchConfig | None = None, run_date: dt.date | None = None
+) -> MatchRun:
+    """Run the matching steps on the current silver tables. ``conn`` must be autocommit.
+
+    ``run_date`` is the SCD Type 2 effective date (default: today); tests pass one.
+    """
     cfg = cfg or load_match_config()
     ensure_tables(conn)
     digest = config_hash(cfg)
@@ -88,11 +100,15 @@ def run_match(conn: psycopg.Connection, cfg: MatchConfig | None = None) -> Match
             log_step(conn, run_id, 1, "lock", None, ReturnCode.NO_NEW_DATA, 0, message)
             finish_run(conn, run_id, ReturnCode.NO_NEW_DATA, params={"locked": True})
             return MatchRun(run_id, ReturnCode.NO_NEW_DATA, 0, 0, {}, {"locked": True})
-        return _run_locked(conn, cfg, digest)
+        return _run_locked(conn, cfg, digest, run_date or dt.date.today())
 
 
-def _run_locked(conn: psycopg.Connection, cfg: MatchConfig, digest: str) -> MatchRun:
-    run_id = start_run(conn, cfg.pipeline, digest, {"steps": "standardise..review"})
+def _run_locked(
+    conn: psycopg.Connection, cfg: MatchConfig, digest: str, run_date: dt.date
+) -> MatchRun:
+    run_id = start_run(
+        conn, cfg.pipeline, digest, {"steps": "standardise..metrics", "run_date": str(run_date)}
+    )
     std = Standardiser.from_config(cfg.standardise)
 
     records, per_source = load_source_names(conn, cfg, std)
@@ -161,10 +177,36 @@ def _run_locked(conn: psycopg.Connection, cfg: MatchConfig, digest: str) -> Matc
         message += f"{cfg.clustering.review_stale_days} days"
     log_step(conn, run_id, 6, "review", None, ReturnCode.SUCCESS, queue.open_total, message)
 
-    finish_run(
-        conn, run_id, ReturnCode.SUCCESS, rows_read=names, rows_written=len(scores), params=summary
+    try:
+        golden = run_golden(conn, run_id, run_date, std)
+    except GoldenRuleError as exc:
+        log.error("%s", exc)
+        summary["golden"] = exc.summary.as_dict()
+        log_step(conn, run_id, 7, "golden", None, ReturnCode.FAILURE, None, str(exc))
+        finish_run(conn, run_id, ReturnCode.FAILURE, rows_read=names, params=summary)
+        return MatchRun(run_id, ReturnCode.FAILURE, names, len(pairs), decisions, summary)
+    summary["golden"] = golden.as_dict()
+    log_step(
+        conn,
+        run_id,
+        7,
+        "golden",
+        None,
+        ReturnCode.SUCCESS,
+        golden.golden,
+        json.dumps(golden.as_dict(), default=str),
     )
-    return MatchRun(run_id, ReturnCode.SUCCESS, names, len(pairs), decisions, summary)
+
+    measured = run_metrics(conn, run_id, cfg, std, len(pairs), decisions)
+    summary["metrics"] = measured.as_dict()
+    code = ReturnCode.QUALITY_THRESHOLD_BREACHED if measured.m06_failed else ReturnCode.SUCCESS
+    message = json.dumps(measured.as_dict(), default=str)
+    if measured.m06_failed:
+        message = "rule M06: precision below band; " + message
+    log_step(conn, run_id, 8, "metrics", None, code, len(measured.metrics), message)
+
+    finish_run(conn, run_id, code, rows_read=names, rows_written=len(scores), params=summary)
+    return MatchRun(run_id, code, names, len(pairs), decisions, summary)
 
 
 def match_counterparties(dsn: str | None = None, **_: Any) -> int:
