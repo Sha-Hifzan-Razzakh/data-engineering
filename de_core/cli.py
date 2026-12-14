@@ -1,5 +1,5 @@
 """Command-line entry point: ``engine db``, ``config``, ``extract``, ``validate``, ``reprocess``,
-``silver``, ``reconcile-keys``, ``drift-check`` and ``replay``."""
+``silver``, ``reconcile-keys``, ``drift-check``, ``replay``, ``fx`` and ``gold``."""
 
 import typer
 
@@ -25,6 +25,14 @@ except ImportError:  # pragma: no cover
     pass
 else:
     app.add_typer(replay_app, name="replay")
+
+try:
+    from e1.p1.cli import fx_app, gold_app
+except ImportError:  # pragma: no cover
+    pass
+else:
+    app.add_typer(fx_app, name="fx")
+    app.add_typer(gold_app, name="gold")
 
 
 @app.callback()
