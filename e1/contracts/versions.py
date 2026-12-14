@@ -11,9 +11,9 @@ from __future__ import annotations
 CONTRACT_VERSIONS: dict[str, str] = {
     "dim_date": "1.0.0",
     "dim_district": "1.0.0",
-    "dim_client": "1.0.0",
+    "dim_client": "2.0.0",
     "dim_account": "1.0.0",
-    "fact_transaction": "1.0.0",
+    "fact_transaction": "2.0.0",
     "fact_account_balance_daily": "1.0.0",
     "fact_loan": "1.0.0",
     "agg_account_month": "1.0.0",

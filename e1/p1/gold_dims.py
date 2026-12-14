@@ -81,6 +81,26 @@ def ensure_gold_dimensions(conn: psycopg.Connection[Any]) -> None:
         conn.execute(path.read_text(encoding="utf-8"))
 
 
+def stamp_dimension_runs(conn: psycopg.Connection[Any], run_id: int) -> int:
+    """Give every dimension row without a ``_run_id`` the current run; returns rows stamped.
+
+    The DDL seeds the unknown members (-1) without a run, and ``gold.ensure_inferred_*`` called
+    by hand leaves ``_run_id`` empty. The run that first refreshes them is the one that wrote
+    them, so ``_run_id`` is never null (the catalog, contracts and Parquet export rely on it).
+    """
+    stamped = 0
+    for table in DIM_TABLES:
+        schema, name = table.split(".")
+        cur = conn.execute(
+            sql.SQL("UPDATE {} SET _run_id = %s, _updated_at = now() WHERE _run_id IS NULL").format(
+                sql.Identifier(schema, name)
+            ),
+            (run_id,),
+        )
+        stamped += cur.rowcount
+    return stamped
+
+
 def replay_clock(conn: psycopg.Connection[Any]) -> date | None:
     """The replay date if ``src.replay_clock`` is in this database, else None."""
     exists = conn.execute("SELECT to_regclass('src.replay_clock') IS NOT NULL").fetchone()
@@ -180,6 +200,7 @@ def refresh_dims(
     engine (``engine run``) calls it under the engine's run with ``start_no`` after its steps.
     """
     ensure_gold_dimensions(conn)
+    stamp_dimension_runs(conn, run_id)
     params = {"run_id": run_id, "as_of": as_of, "start": date_start, "end": date_end}
     return _run_steps(conn, run_id, params, start_no=start_no)
 

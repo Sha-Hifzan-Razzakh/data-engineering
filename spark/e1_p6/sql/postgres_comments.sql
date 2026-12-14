@@ -174,9 +174,9 @@ COMMENT ON COLUMN gold.dim_district._updated_at IS 'When the row was last writte
 COMMENT ON TABLE gold.dim_client IS 'Client dimension (SCD Type 1); inferred members allowed. Grain: One client. Owner: hifzan.';
 COMMENT ON COLUMN gold.dim_client.client_sk IS 'Surrogate key. [internal]';
 COMMENT ON COLUMN gold.dim_client.client_id IS 'Natural key. [pii, mask mask_id_bigint]';
-COMMENT ON COLUMN gold.dim_client.birth_date IS 'Birth date, shifted +28 years. [pii, mask mask_birth_date]';
+COMMENT ON COLUMN gold.dim_client.birth_date IS 'Birth date, shifted +28 years; null for the unknown and inferred members. [pii, mask mask_birth_date]';
 COMMENT ON COLUMN gold.dim_client.birth_year IS 'Year of birth_date. [confidential]';
-COMMENT ON COLUMN gold.dim_client.gender IS 'F or M. [pii, mask mask_string_null]';
+COMMENT ON COLUMN gold.dim_client.gender IS 'F or M; null for the unknown and inferred members. [pii, mask mask_string_null]';
 COMMENT ON COLUMN gold.dim_client.district_sk IS 'Home district; -1 if missing. [internal]';
 COMMENT ON COLUMN gold.dim_client.is_inferred IS 'Created from a fact before the client arrived. [internal]';
 COMMENT ON COLUMN gold.dim_client._run_id IS 'Run that last wrote the row (ctl.run). [internal]';
@@ -213,7 +213,7 @@ COMMENT ON COLUMN gold.fact_transaction.signed_amount_aed IS 'Signed amount in A
 COMMENT ON COLUMN gold.fact_transaction.balance_czk IS 'Balance after the transaction. [confidential]';
 COMMENT ON COLUMN gold.fact_transaction.balance_aed IS 'Balance in AED. [confidential]';
 COMMENT ON COLUMN gold.fact_transaction.rate_carried_forward IS 'AED rate carried from earlier day. [internal]';
-COMMENT ON COLUMN gold.fact_transaction.client_age_at_transaction IS 'Whole years. [confidential]';
+COMMENT ON COLUMN gold.fact_transaction.client_age_at_transaction IS 'Whole years; null when the owner is the unknown or an inferred client. [confidential]';
 COMMENT ON COLUMN gold.fact_transaction._run_id IS 'Run that last wrote the row (ctl.run). [internal]';
 COMMENT ON COLUMN gold.fact_transaction._updated_at IS 'When the row was last written, UTC. [internal]';
 
