@@ -1,0 +1,20 @@
+# Pulls ECB USD and CZK reference rates for the data interval (one request, retried on 429/5xx),
+# derives AED through the 3.6725 USD peg and fills weekends and ECB holidays (X02).
+# A rate of zero or below (X01) or a missing day returns code 3 and closes the gate.
+dag_id: e1_ecb_rates
+description: ECB reference rates and AED derivation
+schedule: "30 19 * * 1-5"
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 3
+pool: ecb_api
+priority_weight: 9
+tags: [e1, p2, ecb, fx]
+tasks:
+  - task_id: load_rates
+    callable: e1.p2.ecb.load_rates
+    params:
+      interval_start: "{{ data_interval_start }}"
+      interval_end: "{{ data_interval_end }}"
+    short_circuit_on_return_code: [3]
+publishes: [e1/silver/fx_rate_daily]

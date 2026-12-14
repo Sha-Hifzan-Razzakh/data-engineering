@@ -133,7 +133,7 @@ def drift_check(
         if e.entity.enabled and (not entity or e.name in entity)
     ]
     try:
-        with psycopg.connect(source_dsn or loaded.config.source.connection) as src:
+        with psycopg.connect(source_dsn or loaded.config.source.pg_connection) as src:
             reports = check_drift(loaded, source=src, entities=selected)
     except SchemaDriftError as exc:
         typer.echo(f"breaking drift: {exc}", err=True)

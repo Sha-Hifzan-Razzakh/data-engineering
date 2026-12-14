@@ -31,6 +31,9 @@ def validate(path: Path) -> None:
 def apply_cmd(
     path: Path,
     dsn: str | None = typer.Option(None, help="Postgres DSN; defaults to E1BANK_DSN"),
+    create_tables: bool = typer.Option(
+        False, "--create-tables", help="also create or evolve each entity's tables"
+    ),
 ) -> None:
     """Validate PATH and write it into ctl.pipeline, pipeline_entity, column_map, quality_rule."""
     target = dsn or os.environ.get("E1BANK_DSN")
@@ -43,6 +46,12 @@ def apply_cmd(
         raise typer.Exit(code=1) from exc
     with connect(target) as conn:
         result = apply_config(conn, loaded)
+        if create_tables:
+            from de_core.pipeline.tables import ensure_pipeline_tables
+
+            reports = ensure_pipeline_tables(conn, loaded.config)
+            conn.commit()
+            typer.echo(f"tables ensured for {len(reports)} entities")
     typer.echo(
         f"applied {result.pipeline_id}: {result.entities} entities, {result.columns} columns,"
         f" {result.rules} rules (hash {result.config_hash[:12]})"

@@ -1,11 +1,17 @@
-"""Command-line entry point: ``engine run``, ``db``, ``config``, ``extract``, ``validate``,
-``reprocess``, ``silver``, ``reconcile-keys``, ``drift-check``, ``replay``, ``fx`` and ``gold``."""
+"""Command-line entry point.
+
+``engine run`` (P1 run lifecycle), ``db``, ``config``, ``tables``, ``pipeline`` (API pipelines:
+``pipeline entity`` and ``pipeline gold``), ``extract``, ``validate``, ``reprocess``, ``silver``,
+``reconcile-keys``, ``drift-check``, ``replay``, ``fx`` and ``gold``.
+"""
 
 import typer
 
 from de_core.config.cli import app as config_app
 from de_core.engine.cli import run
 from de_core.load.cli import extract
+from de_core.pipeline.cli import run_app as pipeline_app
+from de_core.pipeline.cli import tables_app
 from de_core.silver.cli import drift_check, reconcile_keys, silver
 from de_core.state.cli import app as db_app
 from de_core.validate.cli import reprocess, validate
@@ -13,6 +19,8 @@ from de_core.validate.cli import reprocess, validate
 app = typer.Typer(help="de_core pipeline engine", no_args_is_help=True)
 app.add_typer(db_app, name="db")
 app.add_typer(config_app, name="config")
+app.add_typer(tables_app, name="tables")
+app.add_typer(pipeline_app, name="pipeline")
 app.command("run")(run)
 app.command("extract")(extract)
 app.command("validate")(validate)

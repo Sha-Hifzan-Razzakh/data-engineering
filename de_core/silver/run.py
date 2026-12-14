@@ -480,7 +480,7 @@ def _check_drift(
 ) -> list[DriftReport]:
     if loaded.config.source.type != "postgres":
         return []
-    dsn = source_dsn or loaded.config.source.connection
+    dsn = source_dsn or loaded.config.source.pg_connection
     with psycopg.connect(dsn, autocommit=True, application_name="de_core.drift") as src:
         return check_drift(loaded, source=src, target=conn, entities=selected)
 

@@ -1,0 +1,171 @@
+# specs/E1-uae-bank/P2-orchestration/dld/pipeline.yaml
+# Dubai Land Department: transactions, projects and brokers land as CSV files in
+# data/landing/dld/<dataset>/ (one run per new file, checksum-tracked, archived after load).
+# Developers are derived from projects (sql/e1/p2/gold/refresh/dld_developer.sql).
+#
+# Column names follow the Dubai Pulse open datasets (dld_transactions-open, dld_projects-open,
+# verified on the dataset pages). e1/p2/dld_landing.py adds derived fields before bronze, so
+# raw fields stay untouched:
+#   dld_key / dld_key_is_hash   natural key, or "h:" + SHA-256 over declared columns when blank
+#   <date field>_iso             DD-MM-YYYY (and other DLD formats) normalised to YYYY-MM-DD
+#   is_off_plan                  "true"/"false" from reg_type_en (transactions)
+# Headers from the DLD open-data portal ("Transaction Number", ...) are mapped onto these names
+# by aliases in dld_landing.py (mapping unverified: confirm on first pull).
+version: 2
+pipeline:
+  id: e1_p2_dld
+  owner: hifzan
+  description: Dubai Land Department property transactions, projects, developers and brokers
+  tags: [epic:e1, p2, dld]
+
+source:
+  type: file
+  bulk:
+    path: data/landing/dld          # landing root; each entity reads <root>/<dataset>/*.csv
+    encoding: utf-8-sig             # DLD files can carry a byte-order mark
+  http:                             # optional Dubai Pulse API path (mode="api"), off by default
+    base_url: ${DUBAI_PULSE_BASE_URL:-https://api.dubaipulse.gov.ae}
+    rate_limit: {per_second: 1, burst: 1}
+    timeout: 120
+    auth:
+      kind: oauth_client_credentials
+      token_url: ${DUBAI_PULSE_TOKEN_URL:-https://api.dubaipulse.gov.ae/oauth/client_credential/accesstoken?grant_type=client_credentials}
+      client_id: ${DUBAI_PULSE_CLIENT_ID:-}
+      client_secret: ${DUBAI_PULSE_CLIENT_SECRET:-}
+
+defaults:
+  load_type: full
+  merge: {newer_wins_column: _src_updated_at, delete_mode: none}
+  quarantine: {threshold: 0.01, on_breach: return_code_3}
+  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}
+
+entities:
+  - name: transaction
+    source_table: transactions
+    bronze: bronze.dld__transaction
+    silver: silver.property_transaction
+    primary_key: [transaction_id]
+    dedup_order: [_src_updated_at desc]          # L02: one row per transaction, latest wins
+    bulk:
+      path: data/landing/dld/transactions
+    http:                                         # Dubai Pulse API shape unverified: confirm on first pull
+      endpoint: /open/dld/dld_transactions-open-api
+      records_path: results
+      pagination: {strategy: offset, page_size: 1000, offset_param: offset, limit_param: limit}
+    columns:
+      - {source: dld_key, target: transaction_id, type: text, nullable: false}
+      - {source: dld_key_is_hash, target: is_hash_key, type: boolean, nullable: false}
+      - {source: instance_date_iso, target: instance_date, type: date, nullable: false, transform: parse_date}
+      - {source: procedure_id, target: procedure_id, type: integer}
+      - {source: procedure_name_en, target: procedure_name, type: text, transform: blank_to_null}
+      - {source: trans_group_en, target: transaction_group, type: text, nullable: false, transform: blank_to_null}
+      - {source: property_type_en, target: property_type, type: text, transform: blank_to_null}
+      - {source: property_sub_type_en, target: property_sub_type, type: text, transform: blank_to_null}
+      - {source: property_usage_en, target: property_usage, type: text, transform: blank_to_null}
+      - {source: reg_type_en, target: registration_type, type: text, transform: blank_to_null}
+      - {source: is_off_plan, target: is_off_plan, type: boolean}
+      - {source: area_id, target: area_id, type: integer}
+      - {source: area_name_en, target: area_name, type: text, transform: blank_to_null}
+      - {source: area_name_ar, target: area_name_ar, type: text, transform: blank_to_null}
+      - {source: building_name_en, target: building_name, type: text, transform: blank_to_null}
+      - {source: project_number, target: project_number, type: integer}
+      - {source: project_name_en, target: project_name, type: text, transform: blank_to_null}
+      - {source: master_project_en, target: master_project, type: text, transform: blank_to_null}
+      - {source: rooms_en, target: rooms, type: text, transform: blank_to_null}
+      - {source: has_parking, target: has_parking, type: boolean}
+      - {source: procedure_area, target: size_sqm, type: "numeric(14,2)", nullable: false}
+      - {source: actual_worth, target: amount_aed, type: "numeric(18,2)", nullable: false}
+      - {source: meter_sale_price, target: aed_per_sqm, type: "numeric(14,2)"}
+      - {source: no_of_parties_role_1, target: party_count_role_1, type: smallint}
+      - {source: no_of_parties_role_2, target: party_count_role_2, type: smallint}
+      - {source: no_of_parties_role_3, target: party_count_role_3, type: smallint}
+    checks:
+      - id: L01
+        expression: "amount_aed > 0 AND size_sqm > 0"
+        reason: amount or size is not above zero
+      - id: L03
+        action: warn
+        expression: "aed_per_sqm IS NULL OR abs(aed_per_sqm - amount_aed / size_sqm) <= 0.01 * (amount_aed / size_sqm)"
+        reason: meter_sale_price differs from amount over size by more than 1%
+      - id: L04
+        action: warn
+        expression: "transaction_group IN ('Sales', 'Mortgages', 'Gifts')"
+        reason: transaction group outside Sales, Mortgages, Gifts
+
+  - name: project
+    source_table: projects
+    bronze: bronze.dld__project
+    silver: silver.dld_project
+    primary_key: [project_number]
+    dedup_order: [_src_updated_at desc]
+    bulk:
+      path: data/landing/dld/projects
+    columns:
+      - {source: project_number, target: project_number, type: integer, nullable: false}
+      - {source: project_name, target: project_name, type: text, transform: blank_to_null}
+      - {source: developer_number, target: developer_number, type: integer, nullable: false}
+      - {source: developer_name, target: developer_name, type: text, transform: blank_to_null}
+      - {source: start_date_iso, target: start_date, type: date, transform: parse_date}
+      - {source: end_date_iso, target: end_date, type: date, transform: parse_date}
+      - {source: adoption_date_iso, target: adoption_date, type: date, transform: parse_date}
+      - {source: inspection_date_iso, target: inspection_date, type: date, transform: parse_date}
+      - {source: completion_date_iso, target: completion_date, type: date, transform: parse_date}
+      - {source: project_type, target: project_type, type: text, transform: blank_to_null}
+      - {source: project_status, target: project_status, type: text, transform: blank_to_null}
+      - {source: project_value, target: project_value_aed, type: "numeric(18,2)"}
+      - {source: escrow_account_number, target: escrow_account_number, type: text, transform: blank_to_null, pii: true}
+      - {source: completed, target: completed_pct, type: "numeric(5,2)"}
+      - {source: description, target: description, type: text, transform: blank_to_null}
+    checks:
+      - id: L05
+        expression: "completed_pct IS NULL OR completed_pct BETWEEN 0 AND 100"
+        reason: completed percentage outside 0 to 100
+
+  - name: broker
+    source_table: brokers
+    bronze: bronze.dld__broker
+    silver: silver.dld_broker
+    primary_key: [broker_key]
+    dedup_order: [_src_updated_at desc]
+    bulk:
+      path: data/landing/dld/brokers
+    # Every broker field name is unverified: confirm on first pull.
+    columns:
+      - {source: dld_key, target: broker_key, type: text, nullable: false}
+      - {source: dld_key_is_hash, target: is_hash_key, type: boolean, nullable: false}
+      - {source: broker_number, target: broker_number, type: integer}
+      - {source: broker_name_en, target: broker_name, type: text, nullable: false, transform: blank_to_null}
+      - {source: broker_name_ar, target: broker_name_ar, type: text, transform: blank_to_null}
+      - {source: real_estate_office_name_en, target: office_name, type: text, nullable: false, transform: blank_to_null}
+      - {source: license_start_date_iso, target: licence_start, type: date, transform: parse_date}
+      - {source: license_end_date_iso, target: licence_end, type: date, transform: parse_date}
+      - {source: phone, target: phone, type: text, transform: blank_to_null, pii: true}
+      - {source: email, target: email, type: text, transform: lower, pii: true}
+    checks:
+      - id: L06
+        action: warn
+        expression: "licence_end IS NULL OR licence_start IS NULL OR licence_end >= licence_start"
+        reason: licence ends before it starts
+
+gold:
+  - table: gold.fact_property_transaction
+    kind: transaction_fact
+    grain: [transaction_id]
+    ddl: sql/e1/p2/gold/ddl/030_fact_property_transaction.sql
+    build: sql/e1/p2/gold/refresh/dld_fact_property_transaction.sql
+    depends_on: [silver.property_transaction, silver.dld_project]
+  - table: gold.agg_dubai_mortgage_month
+    kind: aggregate
+    grain: [area_name, month_start]
+    ddl: sql/e1/p2/gold/ddl/031_agg_dubai_mortgage_month.sql
+    build: sql/e1/p2/gold/refresh/dld_agg_dubai_mortgage_month.sql
+    depends_on: [gold.fact_property_transaction]
+  - table: silver.dld_developer
+    kind: dimension
+    natural_key: [developer_number]
+    grain: [developer_number]
+    ddl: sql/e1/p2/gold/ddl/032_dld_developer.sql
+    build: sql/e1/p2/gold/refresh/dld_developer.sql
+    depends_on: [silver.dld_project]
+
+alerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}
