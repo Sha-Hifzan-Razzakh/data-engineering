@@ -49,11 +49,21 @@ class EventSchema:
         return f"{topic}-{self.full_name}"
 
 
+OUTBOX_NAMESPACE = "e1bank.events"
+
+
 def load_schemas(directory: Path = SCHEMAS_DIR) -> list[EventSchema]:
-    """Read every ``.avsc`` file; the file name must match the record name."""
+    """Read the outbox event ``.avsc`` files; the file name must match the record name.
+
+    Only schemas in the ``e1bank.events`` namespace are outbox events. Other schemas in the
+    folder (for example ``coinbase_trade.avsc``, namespace ``e1bank.market``) belong to other
+    producers and register their own subjects, so they are skipped here.
+    """
     schemas: list[EventSchema] = []
     for path in sorted(directory.glob("*.avsc")):
         schema: dict[str, Any] = json.loads(path.read_text())
+        if schema.get("namespace") != OUTBOX_NAMESPACE:
+            continue
         if schema.get("type") != "record" or schema.get("name") != path.stem:
             raise SchemaError(f"{path.name}: expected a record named {path.stem}")
         schemas.append(EventSchema(event_type=path.stem, schema=schema))
