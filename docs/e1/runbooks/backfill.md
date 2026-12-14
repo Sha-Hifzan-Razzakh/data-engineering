@@ -1,7 +1,7 @@
 # Runbook: backfilling an E1 DAG
 
 Use this to reload a date range for one of the daily E1 DAGs (`e1_berka_daily`,
-`e1_cfpb_daily`, `e1_fdic_daily`, `e1_dld_daily`, `e1_ecb_daily`). A backfill runs one DAG run
+`e1_cfpb_daily`, `e1_fdic_weekly`, `e1_dld_daily`, `e1_ecb_rates`). A backfill runs one DAG run
 per day, three days at a time, and must leave no duplicate natural keys. ADR-009 (idempotent
 loads), ADR-011 (return codes) and ADR-015 (backfills and concurrency) are the decisions
 behind it.
