@@ -1,0 +1,6 @@
+{
+  "cfpb_api": {"slots": 2, "description": "CFPB consumer complaints API", "include_deferred": false},
+  "fdic_api": {"slots": 2, "description": "FDIC BankFind API", "include_deferred": false},
+  "ecb_api": {"slots": 1, "description": "ECB data portal SDMX API", "include_deferred": false},
+  "dubai_pulse_api": {"slots": 1, "description": "Dubai Pulse API (DLD datasets)", "include_deferred": false}
+}
