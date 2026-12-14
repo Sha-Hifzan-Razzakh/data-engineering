@@ -1,0 +1,78 @@
+name: terraform-drift
+
+# Weekly check that Azure still matches infra/terraform (P6 production feature: drift detection).
+# Skips unless the repository has the Azure OIDC variables used by terraform.yml.
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC (09:00 Dubai)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC login to Azure
+  issues: write # open a drift issue
+
+jobs:
+  plan:
+    if: ${{ vars.AZURE_CLIENT_ID != '' }}
+    runs-on: ubuntu-latest
+    environment: dev
+    defaults:
+      run:
+        working-directory: infra/terraform
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_databricks_account_id: ${{ vars.DATABRICKS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.9"
+          terraform_wrapper: false
+      - name: init
+        run: >-
+          terraform init -input=false
+          -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}"
+          -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+          -backend-config="container_name=tfstate"
+          -backend-config="key=e1/dev.terraform.tfstate"
+      - name: plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false -lock-timeout=5m -var-file=envs/dev.tfvars \
+            -detailed-exitcode -out=drift.tfplan
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = "1" ]; then exit 1; fi
+          changes=0
+          if [ "$code" = "2" ]; then
+            changes=$(terraform show -json drift.tfplan \
+              | jq '[.resource_changes[] | select(.change.actions != ["no-op"])] | length')
+          fi
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+      - name: open or update drift issue
+        if: ${{ steps.plan.outputs.exitcode == '2' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CHANGES: ${{ steps.plan.outputs.changes }}
+        run: |
+          title="Terraform drift detected in dev"
+          body="terraform plan found ${CHANGES} resource(s) to change. Plan: ${RUN_URL}"
+          existing=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&labels=terraform-drift" \
+            --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${existing}/comments" -f body="$body"
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body" \
+              -f "labels[]=terraform-drift"
+          fi
+      - name: summary
+        run: |
+          echo "drift check: exit ${{ steps.plan.outputs.exitcode }}, changes ${{ steps.plan.outputs.changes }}" \
+            >> "$GITHUB_STEP_SUMMARY"
