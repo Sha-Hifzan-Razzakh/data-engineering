@@ -516,7 +516,7 @@ def _drift(
         log_step(conn, run_id, "schema_drift", status="skipped", message="not a postgres source")
         return
     selected = _silver_entities(loaded)
-    dsn = source_dsn or loaded.config.source.connection
+    dsn = source_dsn or loaded.config.source.pg_connection
     with psycopg.connect(dsn, autocommit=True, application_name="de_core.drift") as src:
         reports = check_drift(loaded, source=src, target=conn, entities=selected)
     added = sum(len(r.new) for r in reports)

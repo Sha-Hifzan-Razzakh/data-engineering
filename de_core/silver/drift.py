@@ -138,7 +138,7 @@ def check_drift(
     if contract is None:
         path = contract_path(loaded)
         contract = load_contract(path) if path is not None and path.exists() else None
-    schema = contract.source_schema if contract else cfg.source.schema_name
+    schema = contract.source_schema if contract else cfg.source.pg_schema
     selected = entities or [e for e in cfg.resolved_entities() if e.entity.enabled]
     reports: list[DriftReport] = []
     breaking: list[str] = []
