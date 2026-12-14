@@ -1,6 +1,6 @@
 # Databricks Asset Bundle for P3, the treasury lakehouse (E1-PR-20).
-# Implemented: download_and_verify (PR-20) -> bronze_autoloader (PR-21).
-# Later PRs add: silver_trades (PR-22) -> gold_market (PR-23) -> optimize (PR-24)
+# Implemented: download_and_verify (PR-20) -> bronze_autoloader (PR-21) -> silver_trades (PR-22).
+# Later PRs add: gold_market (PR-23) -> optimize (PR-24)
 bundle:
   name: e1-p3-treasury-lakehouse
 
@@ -37,6 +37,8 @@ resources:
           default: daily  # daily | monthly_backfill
         - name: month
           default: ""  # YYYY-MM for monthly_backfill; one month per run
+        - name: reprocess
+          default: "false"  # "true": silver re-checks open quarantine rows instead of loading
       environments:
         - environment_key: p3_env
           spec:
@@ -75,6 +77,25 @@ resources:
               - ${var.catalog}
               - --run-id
               - "{{job.run_id}}"
+        - task_key: silver_trades
+          depends_on:
+            - task_key: bronze_autoloader
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/03_silver_trades.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --mode
+              - "{{job.parameters.mode}}"
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --reprocess
+              - "{{job.parameters.reprocess}}"
 
 targets:
   dev:
