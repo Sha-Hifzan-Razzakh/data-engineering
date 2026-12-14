@@ -7,7 +7,9 @@ batch). One row per check goes to ``ctl.stream_latency_check``.
 
     python -m streaming.ops.latency --stream price_minute [--window-minutes 5]
 
-Exit code 0 always (L01 is a warning); the log line carries ``"sustained": true``.
+Creates the stream tables when they are missing (a fresh database reports 0 events and says
+to run the stream jobs first). Exit code 0 always (L01 is a warning); the log line carries
+``"sustained": true``.
 """
 
 from __future__ import annotations
@@ -111,6 +113,7 @@ def check(
     record: bool = True,
 ) -> LatencyCheck:
     """Measure one stream, evaluate L01 and (optionally) record the check."""
+    ensure_tables(conn)  # idempotent; a fresh database has no stream tables yet
     now = (now or datetime.now(UTC)).astimezone(UTC)
     events, p50, p95 = percentiles(conn, stream, now - timedelta(minutes=window_minutes), now)
     end = now.replace(second=0, microsecond=0)
@@ -131,7 +134,6 @@ def check(
         sustained=is_sustained(buckets, now, target_ms=target_ms),
     )
     if record:
-        ensure_tables(conn)
         conn.execute(
             INSERT,
             (
@@ -160,6 +162,13 @@ def check(
         }
     )
     log.log(logging.WARNING if result.sustained else logging.INFO, line)
+    if events == 0:
+        log.info(
+            "no latency events for %s in the last %s minutes; if the stream has never run, "
+            "run the stream jobs first",
+            stream,
+            window_minutes,
+        )
     return result
 
 

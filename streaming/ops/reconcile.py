@@ -18,7 +18,8 @@ of every message (applied, older than the watermark, duplicate, dead letter), wi
 
     python -m streaming.ops.reconcile --job price_minute [--checkpoint dir]
 
-Exit code 1 when anything except overlaps is found.
+Exit code 1 when anything except overlaps is found, 2 when the job has no ledger rows yet
+(nothing to reconcile: run the stream jobs first), else 0. Missing stream tables are created.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from typing import Any
 import psycopg
 
 from streaming.ops.consumer_lag import JOBS, checkpoint_offsets
+from streaming.ops.ddl import ensure_tables
 
 log = logging.getLogger("streaming.ops.reconcile")
 
@@ -172,8 +174,16 @@ def apply_sink_counts(
 def reconcile(
     dsn: str, job_name: str, checkpoint_dir: str | None = None
 ) -> dict[tuple[str, int], PartitionReport]:
+    """Check the job's ledger (and the price sink); an empty dict means no batches yet."""
     with psycopg.connect(dsn) as conn:
+        ensure_tables(conn)  # idempotent; a fresh database has no stream tables yet
         reports = check_ledger(load_ledger(conn, job_name))
+        if not reports:
+            log.warning(
+                "no batches in ctl.stream_reconciliation for job %s: run the stream jobs first",
+                job_name,
+            )
+            return reports
         if job_name == "price_minute":
             apply_sink_counts(conn, reports)
     if checkpoint_dir:
@@ -200,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dsn:
         parser.error("--dsn or E1BANK_DSN is required")
     reports = reconcile(args.dsn, args.job, args.checkpoint)
+    if not reports:
+        return 2
     return 1 if any(r.mismatch for r in reports.values()) else 0
 
 
