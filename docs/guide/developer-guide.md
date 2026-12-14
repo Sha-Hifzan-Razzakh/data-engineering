@@ -271,8 +271,9 @@ transform, decorate a builder with `@transform("<name>")` in `de_core/transform/
 
 ```python
 @transform("trim")
-def _trim(col: ColumnSpec, call: TransformCall, ctx: CompileContext) -> sql.Composable:
-    ...  # return a psycopg.sql expression over the source stage aliased "s"
+def _trim(
+    col: ColumnSpec, call: TransformCall, ctx: CompileContext
+) -> sql.Composable: ...  # return a psycopg.sql expression over the source stage aliased "s"
 ```
 
 `call.args`, `call.kwargs` and `call.options` give the parsed arguments (`name(a)`,
@@ -437,9 +438,11 @@ P1's is `e1/p1/engine_steps.py`:
 ```python
 from de_core.engine.steps import GoldOutcome, register_gold_step
 
+
 def p1_gold(conn, *, run_id: int, start_no: int, rebuild: bool) -> GoldOutcome:
     ...  # dims, facts, checks on the engine's connection, inside its transaction
     return GoldOutcome(code, rows=rows, steps=n_steps, after_commit=analyze_facts)
+
 
 register_gold_step("e1_p1_core_banking", p1_gold)
 ```

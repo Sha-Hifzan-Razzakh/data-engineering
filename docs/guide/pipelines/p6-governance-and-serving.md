@@ -322,7 +322,10 @@ OpenAPI docs are at `/docs`.
 ```console
 $ export E1_API_DSN="$E1BANK_DSN"
 $ export E1_HASH_SALT=$(python -c "import secrets; print(secrets.token_hex(32))")
-$ export E1_API_TOKENS="eng-token=data_engineer,prague-token=analyst:Prague,audit-token=auditor"
+$ export ENG=$(python -c "import secrets; print(secrets.token_urlsafe(16))")
+$ export PRAGUE=$(python -c "import secrets; print(secrets.token_urlsafe(16))")
+$ export AUDIT=$(python -c "import secrets; print(secrets.token_urlsafe(16))")
+$ export E1_API_TOKENS="$ENG=data_engineer,$PRAGUE=analyst:Prague,$AUDIT=auditor"
 $ uvicorn --factory e1.serving.api.app:create_app --port 8077
 ```
 
@@ -331,15 +334,15 @@ $ curl -s localhost:8077/health
 {"status":"ok"}
 $ curl -s localhost:8077/accounts/1/balance
 {"detail":"missing or invalid bearer token"}
-$ curl -s -H "Authorization: Bearer eng-token" localhost:8077/accounts/1/balance
+$ curl -s -H "Authorization: Bearer $ENG" localhost:8077/accounts/1/balance
 {"account_sk":1,"account_id":1,"region":"Prague","statement_frequency":"monthly","card_type":"classic","has_loan":false,"as_of":"2021-03-05","closing_balance_czk":"452.50","closing_balance_aed":"71.83","owner":{"client_id":1,"birth_date":"1998-12-13","gender":"F"},"masked":false}
-$ curl -s -H "Authorization: Bearer prague-token" localhost:8077/accounts/1/balance
+$ curl -s -H "Authorization: Bearer $PRAGUE" localhost:8077/accounts/1/balance
 {"account_sk":1,"account_id":305086260896804076,"region":"Prague",...,"owner":{"client_id":305086260896804076,"birth_date":"1998-01-01","gender":null},"masked":true}
-$ curl -s -H "Authorization: Bearer prague-token" localhost:8077/accounts/3/balance
+$ curl -s -H "Authorization: Bearer $PRAGUE" localhost:8077/accounts/3/balance
 {"detail":"account not found"}
-$ curl -s -H "Authorization: Bearer eng-token" "localhost:8077/accounts/1/transactions?limit=2"
+$ curl -s -H "Authorization: Bearer $ENG" "localhost:8077/accounts/1/transactions?limit=2"
 {"items":[{"trans_id":100,"date":"2021-01-01","direction":"credit","operation":"cash credit","category":"unspecified","counterparty_bank":null,"amount_czk":"1000.00","amount_aed":"153.60","signed_amount_aed":"153.60","balance_aed":"153.60"},{"trans_id":102,...}],"limit":2,"next_cursor":"MjAyMTAxMDM6MTAy"}
-$ curl -s -H "Authorization: Bearer eng-token" localhost:8077/complaints/summary
+$ curl -s -H "Authorization: Bearer $ENG" localhost:8077/complaints/summary
 {"detail":"complaints summary arrives with P2 gold (E1-PR-16)"}
 ```
 
