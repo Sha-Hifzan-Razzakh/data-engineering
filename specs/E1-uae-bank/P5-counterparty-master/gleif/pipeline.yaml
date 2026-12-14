@@ -1,0 +1,127 @@
+# specs/E1-uae-bank/P5-counterparty-master/gleif/pipeline.yaml
+# GLEIF golden copy: Level 1 LEI records and Level 2 relationship records, filtered on read to
+# entities with a legal or headquarters address in the US or the UAE (e1/p5/gleif.py).
+#
+# The bulk URL below is the Golden Copy Download API "latest" endpoint (verified pattern:
+# /api/v2/golden-copies/publishes/{lei2|rr}/{latest|YYYYMMDD-HHMM}.csv[?delta=IntraDay|LastDay|
+# LastWeek|LastMonth]). e1/p5/gleif.py resolves it at run time to the published storage file and
+# picks a delta file when the last load is recent enough.
+#
+# CSV headers arrive snake_cased by the bulk reader ("Entity.LegalName" -> entity_legalname).
+# The LEI-CDF element names are confirmed; the exact golden copy CSV header spellings are
+# confirmed only for LEI, Entity.LegalName and the Entity.LegalAddress / HeadquartersAddress
+# country columns. The rest are to confirm on the first real pull (the drift snapshot flags any
+# header that changes).
+version: 2
+pipeline:
+  id: e1_p5_gleif
+  owner: hifzan
+  description: GLEIF LEI records and relationship records (US and AE) for counterparty matching
+  tags: [epic:e1, p5, gleif]
+
+source:
+  type: file
+  bulk:
+    url: https://goldencopy.gleif.org/api/v2/golden-copies/publishes/lei2/latest.csv
+    encoding: utf-8
+
+defaults:
+  load_type: full
+  # Order-independent: an older golden copy never overwrites a newer record.
+  merge: {newer_wins_column: last_update_ts, delete_mode: none}
+  quarantine: {threshold: 0.01, on_breach: return_code_3}
+  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}
+
+entities:
+  - name: lei_entity
+    source_table: lei_records
+    bronze: bronze.gleif__lei_record
+    silver: silver.lei_entity
+    primary_key: [lei]
+    dedup_order: [last_update_ts desc]
+    bulk:
+      field_map:
+        lei: lei
+        legal_name: entity_legalname
+        legal_address_line1: entity_legaladdress_firstaddressline
+        legal_city: entity_legaladdress_city
+        legal_region: entity_legaladdress_region
+        legal_country: entity_legaladdress_country
+        legal_postal_code: entity_legaladdress_postalcode
+        hq_city: entity_headquartersaddress_city
+        hq_country: entity_headquartersaddress_country
+        registration_authority_id: entity_registrationauthority_registrationauthorityid
+        registration_authority_entity_id: entity_registrationauthority_registrationauthorityentityid
+        legal_jurisdiction: entity_legaljurisdiction
+        entity_category: entity_entitycategory
+        legal_form_code: entity_legalform_entitylegalformcode
+        entity_status: entity_entitystatus
+        entity_creation_date: entity_entitycreationdate
+        successor_lei: entity_successorentity_successorlei
+        initial_registration_date: registration_initialregistrationdate
+        last_update_date: registration_lastupdatedate
+        registration_status: registration_registrationstatus
+        next_renewal_date: registration_nextrenewaldate
+        managing_lou: registration_managinglou
+        validation_sources: registration_validationsources
+    columns:
+      - {source: lei, target: lei, type: "char(20)", nullable: false, transform: upper}
+      - {source: legal_name, target: legal_name, type: text, nullable: false, transform: trim}
+      - {source: other_names, target: other_names, type: "text[]", transform: split_list}
+      - {source: legal_address_line1, target: legal_address_line1, type: text, transform: blank_to_null}
+      - {source: legal_city, target: legal_city, type: text, transform: upper}
+      - {source: legal_region, target: legal_region, type: text, transform: blank_to_null}
+      - {source: legal_country, target: legal_country, type: "char(2)", nullable: false, transform: upper}
+      - {source: legal_postal_code, target: legal_postal_code, type: text, transform: blank_to_null}
+      - {source: hq_city, target: hq_city, type: text, transform: upper}
+      - {source: hq_country, target: hq_country, type: "char(2)", transform: upper}
+      - {source: registration_authority_id, target: registration_authority_id, type: text, transform: blank_to_null}
+      - {source: registration_authority_entity_id, target: registration_authority_entity_id, type: text, transform: blank_to_null}
+      - {source: legal_form_code, target: legal_form_code, type: text, transform: blank_to_null}
+      - {source: entity_category, target: entity_category, type: text, transform: blank_to_null}
+      # LEI-CDF EntityStatus is ACTIVE, INACTIVE or the code NULL (unknown); NULL lands as null.
+      - {source: entity_status_clean, target: entity_status, type: text}
+      - {source: entity_creation_date, target: entity_creation_date, type: date, transform: parse_date}
+      - {source: successor_lei, target: successor_lei, type: "char(20)", transform: upper}
+      - {source: registration_status, target: registration_status, type: text, nullable: false, transform: blank_to_null}
+      - {source: last_update_date, target: last_update_ts, type: timestamptz, nullable: false}
+      - {source: next_renewal_date, target: next_renewal_ts, type: timestamptz}
+      - {source: managing_lou, target: managing_lou, type: "char(20)", nullable: false, transform: upper}
+      - {source: lei_check_ok, target: lei_check_ok, type: boolean, nullable: false}
+    checks:
+      - id: G01
+        expression: "lei_check_ok AND length(btrim(lei)) = 20"
+        reason: LEI is not 20 characters with valid ISO 17442 check digits
+      - id: G02
+        expression: "entity_status IS NULL OR entity_status IN ('ACTIVE', 'INACTIVE')"
+        reason: entity status is not ACTIVE, INACTIVE or NULL
+
+  - name: lei_relationship
+    source_table: relationship_records
+    bronze: bronze.gleif__relationship
+    silver: silver.lei_relationship
+    primary_key: [child_lei, parent_lei, relationship_type]
+    dedup_order: [last_update_ts desc]
+    bulk:
+      url: https://goldencopy.gleif.org/api/v2/golden-copies/publishes/rr/latest.csv
+      field_map:
+        child_lei: relationship_startnode_nodeid
+        parent_lei: relationship_endnode_nodeid
+        relationship_type_raw: relationship_relationshiptype
+        relationship_status: relationship_relationshipstatus
+        last_update_date: registration_lastupdatedate
+        registration_status: registration_registrationstatus
+    columns:
+      - {source: child_lei, target: child_lei, type: "char(20)", nullable: false, transform: upper}
+      - {source: parent_lei, target: parent_lei, type: "char(20)", nullable: false, transform: upper}
+      - {source: relationship_type, target: relationship_type, type: text, nullable: false}
+      - {source: relationship_status, target: relationship_status, type: text, nullable: false, transform: upper}
+      - {source: registration_status, target: registration_status, type: text, transform: blank_to_null}
+      - {source: last_update_date, target: last_update_ts, type: timestamptz, nullable: false}
+    checks:
+      - id: G03
+        expression: "relationship_type IN ('direct_parent', 'ultimate_parent')"
+        reason: relationship type is not a consolidation parent
+      - id: G04
+        expression: "child_lei <> parent_lei"
+        reason: an entity cannot be its own parent
