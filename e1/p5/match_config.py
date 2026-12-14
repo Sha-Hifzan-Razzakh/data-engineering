@@ -79,6 +79,19 @@ class ClusteringConfig(_Model):
     review_stale_days: int = Field(default=14, gt=0)
 
 
+class EvaluationConfig(_Model):
+    """Steps 7-8 settings: the labelled-pair regression (rule M06) and metric bands.
+
+    ``labelled_pairs`` is relative to the repository root; when the file is missing the
+    evaluation is skipped with a warning and precision/recall aren't recorded.
+    """
+
+    labelled_pairs: str | None = "tests/e1/p5/fixtures/labelled_pairs.csv"
+    min_precision: float = Field(default=0.95, gt=0, le=1)
+    min_recall: float = Field(default=0.85, gt=0, le=1)
+    match_rate_drift: float = Field(default=0.10, gt=0, le=1)
+
+
 class MatchConfig(_Model):
     pipeline: str
     owner: str = "hifzan"
@@ -90,6 +103,7 @@ class MatchConfig(_Model):
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
     thresholds: Thresholds = Field(default_factory=Thresholds)
     clustering: ClusteringConfig = Field(default_factory=ClusteringConfig)
+    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
 
     def source(self, name: str) -> SourceConfig | None:
         return next((s for s in self.sources if s.name == name), None)
