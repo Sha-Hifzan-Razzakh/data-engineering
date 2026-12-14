@@ -85,6 +85,9 @@ resources:
               - ${var.catalog}
               - --run-id
               - "{{job.run_id}}"
+        # silver_trades exits 2 when another P3 run is active (ctl.p3_run): a non-zero exit fails
+        # the task, so gold_market and optimize are skipped. Script tasks can't set the task
+        # values an If/else condition_task would need, so there is no cleaner "skipped" ending.
         - task_key: silver_trades
           depends_on:
             - task_key: bronze_autoloader

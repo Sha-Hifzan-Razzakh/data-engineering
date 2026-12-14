@@ -37,7 +37,7 @@ def test_renaming_a_gold_column_is_breaking() -> None:
 def test_breaking_change_with_major_bump_passes() -> None:
     head = _head()
     _props(head).pop(1)
-    head["version"] = "2.0.0"
+    head["version"] = f"{int(BASE['version'].split('.')[0]) + 1}.0.0"
     changes = diff(BASE, head, "fact_transaction")
     assert "breaking" in {c.severity for c in changes}
     assert version_errors(BASE, head, changes, "fact_transaction") == []

@@ -114,7 +114,9 @@ def _run_locked(
     records, per_source = load_source_names(conn, cfg, std)
     loaded = [name for name, n in per_source.items() if n >= 0]
     names = write_match_names(conn, records, run_id, loaded)
-    log_step(conn, run_id, 1, "standardise", None, ReturnCode.SUCCESS, names, str(per_source))
+    log_step(
+        conn, run_id, 1, "standardise", None, ReturnCode.SUCCESS, names, json.dumps(per_source)
+    )
     if not records:
         finish_run(conn, run_id, ReturnCode.NO_NEW_DATA, params={"per_source": per_source})
         return MatchRun(run_id, ReturnCode.NO_NEW_DATA, 0, 0, {}, {"per_source": per_source})
@@ -134,12 +136,13 @@ def _run_locked(
         )
         return MatchRun(run_id, ReturnCode.FAILURE, names, exc.metrics.pairs, {}, details)
     write_pairs(conn, pairs, run_id)
-    log_step(conn, run_id, 2, "block", None, ReturnCode.SUCCESS, len(pairs), str(metrics.as_dict()))
+    block_message = json.dumps(metrics.as_dict(), default=str)
+    log_step(conn, run_id, 2, "block", None, ReturnCode.SUCCESS, len(pairs), block_message)
 
     scores = score_pairs(pairs, records, cfg.scoring, cfg.thresholds)
     write_scores(conn, scores, run_id)
     decisions = decision_counts(scores)
-    log_step(conn, run_id, 3, "score", None, ReturnCode.SUCCESS, len(scores), str(decisions))
+    log_step(conn, run_id, 3, "score", None, ReturnCode.SUCCESS, len(scores), json.dumps(decisions))
 
     forced = apply_decisions(conn, run_id)
     log_step(conn, run_id, 4, "decide", None, ReturnCode.SUCCESS, forced, None)

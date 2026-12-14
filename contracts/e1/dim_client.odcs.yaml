@@ -3,7 +3,7 @@ apiVersion: v3.1.0
 kind: DataContract
 id: e1-bank-gold-dim-client
 name: dim_client
-version: 1.0.0
+version: 2.0.0
 status: active
 domain: e1_bank
 dataProduct: e1_uae_bank_data_platform
@@ -52,8 +52,8 @@ schema:
   - name: birth_date
     logicalType: date
     physicalType: date
-    description: Birth date, shifted +28 years.
-    required: true
+    description: Birth date, shifted +28 years; null for the unknown and inferred members.
+    required: false
     classification: pii
     tags:
     - pii:quasi
@@ -63,13 +63,13 @@ schema:
     logicalType: integer
     physicalType: smallint
     description: Year of birth_date.
-    required: true
+    required: false
     classification: confidential
   - name: gender
     logicalType: string
     physicalType: string
-    description: F or M.
-    required: true
+    description: F or M; null for the unknown and inferred members.
+    required: false
     classification: pii
     tags:
     - pii:quasi

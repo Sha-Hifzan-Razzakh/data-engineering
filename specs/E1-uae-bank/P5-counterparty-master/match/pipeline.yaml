@@ -1,7 +1,7 @@
 # specs/E1-uae-bank/P5-counterparty-master/match/pipeline.yaml
-# Counterparty matching (E1-PR-32, E1-PR-33): standardise names, block, score, apply reviewer
-# decisions, cluster with stable counterparty ids, queue reviews. Survivorship and SCD Type 2
-# come in E1-PR-34.
+# Counterparty matching (E1-PR-32 to E1-PR-34): standardise names, block, score, apply reviewer
+# decisions, cluster with stable counterparty ids, queue reviews, then survivorship into the
+# SCD Type 2 golden record (step golden) and match metrics.
 pipeline: e1_p5_counterparty_match
 owner: hifzan
 description: Counterparty matching (standardise, block, score, decide, cluster, review)

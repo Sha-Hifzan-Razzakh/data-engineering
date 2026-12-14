@@ -298,8 +298,8 @@ Settings: `KAFKA_BOOTSTRAP`, `SCHEMA_REGISTRY_URL`, `E1BANK_DSN`, `E1_CHECKPOINT
 | --- | --- | --- |
 | `python -m streaming.slot_guard [--dsn] [--warn-mb 512] [--critical-mb 1536] [--no-record]` | Samples every logical slot into `ctl.replication_slot`; a slot with no consumer is a warning | 2 when any slot is critical |
 | `python -m streaming.ops.consumer_lag --job price_minute\|balance_and_alerts [--checkpoint] [--dsn] [--bootstrap]` | Lag from the job's checkpoint (`offsets/`, `commits/`) against Kafka end offsets → `ctl.consumer_lag` | |
-| `python -m streaming.ops.latency --stream <name> [--window-minutes 5] [--target-ms] [--dsn]` | p50 and p95 from `gold.stream_latency`; rule L01 → `ctl.stream_latency_check` | always 0 (L01 is a warning) |
-| `python -m streaming.ops.reconcile --job price_minute [--checkpoint] [--dsn]` | Reads `ctl.stream_reconciliation` back: unbalanced batches, offset gaps, overlaps, ledger behind the checkpoint, sink counts | 1 when anything but overlaps is found |
+| `python -m streaming.ops.latency --stream <name> [--window-minutes 5] [--target-ms] [--dsn]` | p50 and p95 from `gold.stream_latency`; rule L01 → `ctl.stream_latency_check`. Creates the stream tables if missing | always 0 (L01 is a warning) |
+| `python -m streaming.ops.reconcile --job price_minute [--checkpoint] [--dsn]` | Reads `ctl.stream_reconciliation` back: unbalanced batches, offset gaps, overlaps, ledger behind the checkpoint, sink counts. Creates the stream tables if missing | 1 when anything but overlaps is found; 2 when the job has no batches yet ("run the stream jobs first") |
 | `python -m streaming.ops.scheduler [--once] [--tick-s] [--dsn] [--bootstrap] [--job ...]` | Runs all four checks on their own intervals: slot guard 60 s, consumer lag 30 s, latency 60 s, reconciliation 300 s | |
 | `python -m streaming.spark.dlq_replay [--dlq-id] [--rule] [--source-topic] [--job-name] [--min-offset] [--max-offset] [--target-topic] [--execute]` | Re-publishes dead letters to their source topic after a fix; dry run unless `--execute`; adds headers `dlq_id`, `dlq_replayed_at` | |
 
@@ -315,11 +315,17 @@ $ psql "$E1BANK_DSN" -c "select slot_name, active, retained_wal_bytes, level fro
  doc_demo_slot | f      |                 56 | warn
 ```
 
-And the latency check once the stream tables exist (no events yet):
+And the latency check on a database where no stream job has run yet (it creates the stream
+tables, reports no events and says so):
 
 ```console
 $ python -m streaming.ops.latency --stream price_minute --dsn "$E1BANK_DSN"
 {"check": "latency", "rule": "L01", "stream": "price_minute", "events": 0, "p50_ms": null, "p95_ms": null, "target_ms": 10000, "breached": false, "sustained": false}
+no latency events for price_minute in the last 5 minutes; if the stream has never run, run the stream jobs first
+$ python -m streaming.ops.reconcile --job price_minute --dsn "$E1BANK_DSN"
+no batches in ctl.stream_reconciliation for job price_minute: run the stream jobs first
+$ echo $?
+2
 ```
 
 ## Tables
@@ -415,7 +421,7 @@ $ pytest tests/streaming --ignore=tests/streaming/spark
 | Messages in `e1bank.dlq` | K01, K02 or K04 | Fix the cause (register the schema, fix the job), then `python -m streaming.spark.dlq_replay --rule K01 ...` (dry run), then `--execute` |
 | Alerts stay `pending` | RabbitMQ down, or `E1_ALERTS_PUBLISH=0` | The next batch re-sends pending alerts; consumers dedup on `alert_id` |
 | Alerts land in `alerts.dead` | The consumer handler failed 3 times | Fix it, drain with `python -m streaming.alerts_consumer --dead` |
-| `ops.latency` or `ops.reconcile` crash with `relation "gold.stream_latency" does not exist` (or `gold.late_price_event`) | They read the sink tables but do not create them | Run the jobs once, or create the tables: `python -c "import psycopg, os; from streaming.ops import ddl; from streaming.spark import pg_sink; c = psycopg.connect(os.environ['E1BANK_DSN'], autocommit=True); ddl.ensure_tables(c); pg_sink.ensure_tables(c)"` |
+| `ops.reconcile` exits 2 with `no batches in ctl.stream_reconciliation for job ...: run the stream jobs first` | The job has not written a micro-batch yet (fresh database, or the wrong `--job`) | Start the stream job; the tools create the tables they read |
 | A trade is in `gold.late_price_event`, not in a bar | It arrived more than 2 minutes behind the newest event time | By design |
 
 ## Known limits
@@ -425,8 +431,8 @@ $ pytest tests/streaming --ignore=tests/streaming/spark
 - `cdc_to_silver` is not in `streaming.ops.consumer_lag.JOBS` (only `price_minute` and
   `balance_and_alerts`), so the scheduler does not sample its lag.
 - `price_minute` converts to AED at the 3.6725 peg only (USD products).
-- `streaming/coinbase/logs.py` says it will switch to `de_core.observe` once E1-PR-02 lands; it
-  has not been switched.
+- `streaming/coinbase/logs.py` has its own JSON log formatter; it does not use
+  `de_core.observe`.
 - The CDC block in [`streaming/README.md`](../../../streaming/README.md) writes
   `replay init --data-dir data/berka && replay advance --days 1` and
   `replay prune-outbox --older-than-days 7`. There is no `replay` command on the path; use

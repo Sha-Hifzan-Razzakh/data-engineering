@@ -15,14 +15,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-# Return codes every pipeline step returns (Overview tab). Mirrors de_core.errors.ReturnCode,
-# which lands in PR-02; switch to that import once it is merged.
-RC_SUCCESS = 0
-RC_SUCCESS_WITH_QUARANTINE = 1
-RC_NO_NEW_DATA = 2
-RC_QUALITY_THRESHOLD_BREACHED = 3
-RC_FAILURE = 4
-RETURN_CODES = frozenset(range(5))
+from de_core.errors import ReturnCode
+
+# Return codes every pipeline step returns (Overview tab), as plain ints for the DAG YAML.
+RC_SUCCESS = int(ReturnCode.SUCCESS)
+RC_SUCCESS_WITH_QUARANTINE = int(ReturnCode.SUCCESS_WITH_QUARANTINE)
+RC_NO_NEW_DATA = int(ReturnCode.NO_NEW_DATA)
+RC_QUALITY_THRESHOLD_BREACHED = int(ReturnCode.QUALITY_THRESHOLD_BREACHED)
+RC_FAILURE = int(ReturnCode.FAILURE)
+RETURN_CODES = frozenset(int(code) for code in ReturnCode)
 
 _IDENT = r"^[a-z][a-z0-9_]*$"
 _DURATION = re.compile(r"^\s*(\d+)\s*([smhd])\s*$")

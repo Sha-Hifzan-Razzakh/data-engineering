@@ -76,3 +76,24 @@ class SegmentReport(BaseModel):
     cells: list[SegmentCell]
     region_totals: list[RegionTotal]
     note: str = "Cells under 10 clients are suppressed; region totals use unsuppressed cells only."
+
+
+class ComplaintCounts(BaseModel):
+    complaint_count: int
+    timely_pct: Decimal | None
+    disputed_count: int
+    with_narrative_count: int
+
+
+class ProductComplaints(ComplaintCounts):
+    product: str
+
+
+class ComplaintSummary(BaseModel):
+    month: dt.date | None
+    totals: ComplaintCounts
+    by_product: list[ProductComplaints]
+    note: str = (
+        "CFPB complaints received in the month; US data, so region scopes do not apply. "
+        "timely_pct counts only complaints that carry a timely-response flag."
+    )

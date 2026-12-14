@@ -313,9 +313,9 @@ no open reviews
 
 ```text
  step_no |    step     |  status   | rc | rows | message (abridged)
-       1 | standardise | succeeded |  0 |   14 | {'cfpb': -1, 'fdic': 3, 'gleif': 7, 'dld_developer': 2, 'dld_office': 2}
-       2 | block       | succeeded |  0 |    3 | {'entities': 12, 'blocks': 4, ...}
-       3 | score       | succeeded |  0 |    3 | {'no_match': 3}
+       1 | standardise | succeeded |  0 |   14 | {"cfpb": -1, "fdic": 3, "gleif": 7, "dld_developer": 2, "dld_office": 2}
+       2 | block       | succeeded |  0 |    3 | {"entities": 12, "blocks": 4, ...}
+       3 | score       | succeeded |  0 |    3 | {"no_match": 3}
        4 | decide      | succeeded |  0 |    0 |
        5 | cluster     | succeeded |  0 |   12 | {"components": 12, "records": 12, "new_ids": 3, ...}
        6 | review      | succeeded |  0 |    0 | {"queued": 0, "refreshed": 0, "expired": 0, "open_total": 0, "stale": 0}
@@ -381,8 +381,6 @@ fixture names.
   and `gold.fact_property_transaction.developer_sk` stay `-1`, although their DDL comments say
   "until P5 matches".
 - Several GLEIF CSV header spellings are marked "to confirm on the first pull".
-- `e1/p5/lock.py` is a local advisory lock "until E1-PR-11 lands the engine-wide run lock";
-  the engine lock (`de_core.engine.lock`) exists now.
-- The match spec header says survivorship and SCD Type 2 "come in E1-PR-34"; they are built.
-- The `standardise` step message in `ctl.step_log` is a Python dict repr (single quotes),
-  not JSON like the other steps.
+- `e1/p5/lock.py` keeps its own advisory lock, keyed on the bare pipeline id, rather than
+  the engine's run lock (`de_core.engine.lock`); the contract is the same (a second run gets
+  code 2).

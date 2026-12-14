@@ -171,6 +171,17 @@ def test_reconcile_against_the_sink_tables(pg_dsn: str) -> None:
     assert reconcile.main(["--dsn", pg_dsn]) == 1
 
 
+@pytest.mark.db
+def test_reconcile_on_a_fresh_database_says_run_the_jobs_first(
+    pg_dsn: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """No stream tables yet: they are created, and an empty ledger exits 2 with a hint."""
+    with caplog.at_level("WARNING", logger="streaming.ops.reconcile"):
+        assert reconcile.main(["--dsn", pg_dsn]) == 2
+    assert "run the stream jobs first" in caplog.text
+    assert reconcile.reconcile(pg_dsn, "balance_and_alerts") == {}
+
+
 # -- latency (L01) ---------------------------------------------------------------------------
 
 
@@ -217,6 +228,24 @@ def test_latency_check_records_percentiles_and_l01(pg_dsn: str) -> None:
         ("balance_and_alerts", 0, None, False, False),
         ("price_minute", 100, 15_000, True, True),
     ]
+
+
+@pytest.mark.db
+def test_latency_on_a_fresh_database_creates_its_tables(
+    pg_dsn: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    import psycopg
+
+    with caplog.at_level("INFO", logger="streaming.ops.latency"):
+        assert latency.main(["--dsn", pg_dsn, "--stream", "price_minute"]) == 0
+    assert "run the stream jobs first" in caplog.text
+    with psycopg.connect(pg_dsn) as conn:
+        quiet = latency.check(conn, "balance_and_alerts", record=False)
+        recorded = conn.execute(
+            "SELECT stream, events, breached FROM ctl.stream_latency_check"
+        ).fetchall()
+    assert quiet.events == 0 and quiet.p95_ms is None
+    assert recorded == [("price_minute", 0, False)]
 
 
 # -- sequence gaps ---------------------------------------------------------------------------

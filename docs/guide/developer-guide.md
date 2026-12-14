@@ -455,7 +455,8 @@ it in the DAG callable (as `e1.p2.berka.run_p1_engine` does). P1 SQL lives in
 `sql/e1/p1/gold/{ddl,refresh,facts}/`, run in file-name order.
 
 The P1 `gold:` block in `pipeline.yaml` documents the tables (kinds, grains, dependencies) but is
-not executed; its `build: sql/gold/dim_date.sql` path does not exist.
+not executed, so none of its entries has a `build:` file. `tests/e1/test_spec_paths.py` checks
+that every `build:` and `ddl:` file a spec names exists.
 
 ### 8.3 Catalog, contracts and governance
 
