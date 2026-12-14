@@ -2,6 +2,8 @@
 # Start alone:            docker compose -f docker-compose.airflow.yml up -d
 # With the e1bank database: docker compose -f docker-compose.yml -f docker-compose.airflow.yml up -d
 # Airflow UI: http://localhost:8080   Marquez UI: http://localhost:3000   Marquez API: http://localhost:5000
+# Task callables reach the e1bank database as postgres:5432 (the base file's service), so start
+# the two files together to run pipelines. E1BANK_DSN below overrides the host-side value in .env.
 
 x-airflow-common: &airflow-common
   build:
@@ -27,11 +29,17 @@ x-airflow-common: &airflow-common
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     AIRFLOW__OPENLINEAGE__NAMESPACE: e1_bank
     AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez:5000", "endpoint": "api/v1/lineage"}'
+    # What the task callables read. .env's E1BANK_DSN points at localhost, which inside a
+    # container is the container itself; use the compose service instead, or AIRFLOW_E1BANK_DSN.
+    E1BANK_DSN: ${AIRFLOW_E1BANK_DSN:-postgresql://${E1BANK_USER:-e1bank}:${E1BANK_PASSWORD:-e1bank}@postgres:5432/${E1BANK_DB:-e1bank}}
+    E1_DLD_LANDING: /opt/repo/data/landing/dld
   volumes:
     - ./airflow/dags:/opt/airflow/dags
     - ./airflow/config:/opt/airflow/e1config:ro
     - ./airflow/plugins:/opt/airflow/plugins
     - ./airflow/logs:/opt/airflow/logs
+    # DLD CSV drops (e1_dld_daily); files are archived under _archive/, so it is read-write.
+    - ./data/landing/dld:/opt/repo/data/landing/dld
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on: &airflow-common-depends-on
     airflow-db:
