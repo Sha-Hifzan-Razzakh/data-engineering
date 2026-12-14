@@ -5,12 +5,16 @@ import { NavLink, Route, Routes } from "react-router-dom";
 
 import { api, FIXTURES, getApiKey, setApiKey, useLoad } from "./api";
 import { Dot, TONE_COLOR } from "./components/ui";
+import { BackfillList, BackfillPage } from "./pages/Backfills";
+import Entity from "./pages/Entity";
 import Overview from "./pages/Overview";
 import Pipeline from "./pages/Pipeline";
 import Pipelines from "./pages/Pipelines";
 import Placeholder from "./pages/Placeholder";
 import RunReport from "./pages/RunReport";
+import Quarantine from "./pages/Quarantine";
 import Runs from "./pages/Runs";
+import Schedules from "./pages/Schedules";
 
 interface Screen {
   path: string;
@@ -31,19 +35,19 @@ const SCREENS: [string, Screen[]][] = [
         path: "/pipelines", title: "Pipelines", pr: "E1-INSP-04", element: <Pipelines />, what: "Every pipeline in ctl.pipeline with its last run, 7-day counts and schedule.",
         children: [
           { path: "/pipelines/:id", title: "Pipeline", element: <Pipeline /> },
-          { path: "/pipelines/:id/entities/:entity", title: "Entity" },
+          { path: "/pipelines/:id/entities/:entity", title: "Entity", element: <Entity /> },
         ],
       },
       {
         path: "/runs", title: "Runs", pr: "E1-INSP-04", element: <Runs />, what: "Every run, filtered by pipeline, status, mode, dates and breaches.",
         children: [{ path: "/runs/:runId", title: "Run report", element: <RunReport /> }],
       },
-      { path: "/quarantine", title: "Quarantine", pr: "E1-INSP-06", what: "Quarantined rows by rule, with filters." },
+      { path: "/quarantine", title: "Quarantine", pr: "E1-INSP-06", element: <Quarantine />, what: "Quarantined rows by rule, with filters." },
       {
-        path: "/backfills", title: "Backfills", pr: "E1-INSP-06", what: "Backfills from ctl.backfill and their intervals.",
-        children: [{ path: "/backfills/:id", title: "Backfill" }],
+        path: "/backfills", title: "Backfills", pr: "E1-INSP-06", element: <BackfillList />, what: "Backfills from ctl.backfill and their intervals.",
+        children: [{ path: "/backfills/:id", title: "Backfill", element: <BackfillPage /> }],
       },
-      { path: "/schedules", title: "Schedules", pr: "E1-INSP-06", what: "The Airflow DAGs, their tasks and the pipelines they run." },
+      { path: "/schedules", title: "Schedules", pr: "E1-INSP-06", element: <Schedules />, what: "The Airflow DAGs, their tasks and the pipelines they run." },
     ],
   ],
 ];
