@@ -11,7 +11,7 @@ The replay (`e1/replay`) needs the eight `.asc` files: `account`, `card`, `clien
 # one public mirror of the original PKDD'99 files
 git clone --depth 1 https://github.com/jlacko/berka-dataset data/berka
 
-export E1BANK_DSN=postgresql://e1bank:change-me@localhost:5432/e1bank
+export E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank
 engine db upgrade
 engine replay init --data-dir data/berka
 engine replay advance --days 30
