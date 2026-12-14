@@ -45,7 +45,7 @@ _ClickException = _base("ClickException")
 
 
 def _debug() -> bool:
-    return os.environ.get(DEBUG_ENV, "") not in ("", "0")
+    return os.environ.get("DE_DEBUG", "") not in ("", "0")
 
 
 def one_line(exc: BaseException) -> str:
