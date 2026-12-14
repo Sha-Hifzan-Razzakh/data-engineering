@@ -20,10 +20,10 @@ from de_core.engine import run_pipeline
 from de_core.errors import ReturnCode
 from de_core.silver import reconcile_keys
 from de_core.state import migrate
+from e1.p1.ecb_synth import write_synthetic_ecb
 from e1.p1.gold_dims import load_fx
 from e1.replay import engine
 from tests.e1.p1.conftest import p1
-from tests.e1.p1.ecb_synth import write_synthetic_ecb
 
 REBUILD_BUDGET_S = 600
 
