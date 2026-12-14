@@ -21,6 +21,7 @@ from de_core.extract.base import BaseSource, Record
 from de_core.extract.http_json import CallLog, ExtractStats, HttpJsonSource, params_hash
 from de_core.extract.landing import ensure_bronze_table, land_records
 from de_core.extract.schema import DriftReport, Fingerprinter, apply_snapshot
+from de_core.state.locks import lock_tables
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,9 @@ def extract_to_bronze(
             yield record
 
     with conn.transaction():
+        # ensure_bronze_table's DDL takes a share lock that deadlocks against a parallel
+        # interval's COPY, and the schema snapshot is one row per entity: serialise per table.
+        lock_tables(conn, [bronze_table])
         ensure_bronze_table(conn, bronze_table, list(key_fields))
         landed = 0
         for batch in _batches(tracked(), batch_size):

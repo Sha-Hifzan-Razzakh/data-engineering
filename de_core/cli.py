@@ -8,7 +8,7 @@
 import typer
 
 from de_core.config.cli import app as config_app
-from de_core.engine.cli import run
+from de_core.engine.cli import backfill_app, run
 from de_core.load.cli import extract
 from de_core.pipeline.cli import run_app as pipeline_app
 from de_core.pipeline.cli import tables_app
@@ -21,6 +21,7 @@ app.add_typer(db_app, name="db")
 app.add_typer(config_app, name="config")
 app.add_typer(tables_app, name="tables")
 app.add_typer(pipeline_app, name="pipeline")
+app.add_typer(backfill_app, name="backfill")
 app.command("run")(run)
 app.command("extract")(extract)
 app.command("validate")(validate)

@@ -36,6 +36,7 @@ from de_core.errors import ConfigError, ReturnCode
 from de_core.metadata import read_columns
 from de_core.silver.drift import DriftReport, check_drift
 from de_core.sqlgen import build_merge, build_row_hash, build_silver_ddl, qualified, staging_table
+from de_core.state.locks import lock_tables
 from de_core.transform import (
     CompileContext,
     apply_seed,
@@ -528,7 +529,10 @@ def _run_silver(
 ) -> SilverRunResult:
     pid = loaded.config.pipeline.id
     selected = reference_order(_selected(loaded, entities))
-    register(conn, loaded, profile)
+    with conn.transaction():
+        # Parallel intervals upsert the same ctl rule rows: serialise the registration too.
+        lock_tables(conn, ["ctl.quality_rule"])
+        register(conn, loaded, profile)
     rid = run_id if run_id is not None else latest_bronze_run(conn, pid)
     out = SilverRunResult(rid)
     if check_schema:
@@ -542,6 +546,9 @@ def _run_silver(
             )
             raise
     with conn.transaction():
+        # Parallel backfill intervals share stage.<entity> and the silver tables: hold every
+        # target's MERGE lock until this transaction ends (de_core.state.locks).
+        lock_tables(conn, [e.entity.silver or "" for e in selected])
         out.code_map_rows = apply_code_map(conn, loaded)
         owners = _silver_owner(loaded.config.resolved_entities())
         source_stage = {e.name: source_stage_name(e.name) for e in selected}
