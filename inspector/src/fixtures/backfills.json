@@ -1,0 +1,79 @@
+{
+ "items": [
+  {
+   "backfill_id": 3,
+   "dag_id": "e1_cfpb_daily",
+   "from_date": "2026-11-02",
+   "to_date": "2026-11-29",
+   "status": "running",
+   "requested_by": "hifzan",
+   "requested_at": "2026-12-12T07:58:40+04:00",
+   "started_at": "2026-12-12T08:00:04+04:00",
+   "finished_at": null,
+   "intervals_total": 28,
+   "intervals_succeeded": 22,
+   "intervals_failed": 2,
+   "timezone": "Asia/Dubai",
+   "max_parallel": 3,
+   "notes": "re-pull November: company responses filled in late",
+   "duplicate_keys": null,
+   "counts": {
+    "pending": 2,
+    "running": 2,
+    "succeeded": 20,
+    "no_new_data": 2,
+    "failed": 2
+   }
+  },
+  {
+   "backfill_id": 2,
+   "dag_id": "e1_dld_daily",
+   "from_date": "2026-10-01",
+   "to_date": "2026-10-31",
+   "status": "partial",
+   "requested_by": "hifzan",
+   "requested_at": "2026-10-28T15:01:30+04:00",
+   "started_at": "2026-10-28T15:02:11+04:00",
+   "finished_at": "2026-10-28T15:37:40+04:00",
+   "intervals_total": 31,
+   "intervals_succeeded": 30,
+   "intervals_failed": 1,
+   "timezone": "Asia/Dubai",
+   "max_parallel": 3,
+   "notes": "October DLD files landed late; replay the month",
+   "duplicate_keys": 0,
+   "counts": {
+    "pending": 0,
+    "running": 0,
+    "succeeded": 22,
+    "no_new_data": 8,
+    "failed": 1
+   }
+  },
+  {
+   "backfill_id": 1,
+   "dag_id": "e1_fdic_weekly",
+   "from_date": "2026-08-03",
+   "to_date": "2026-09-28",
+   "status": "succeeded",
+   "requested_by": "hifzan",
+   "requested_at": "2026-10-05T10:13:40+04:00",
+   "started_at": "2026-10-05T10:14:02+04:00",
+   "finished_at": "2026-10-05T10:59:29+04:00",
+   "intervals_total": 9,
+   "intervals_succeeded": 9,
+   "intervals_failed": 0,
+   "timezone": "Asia/Dubai",
+   "max_parallel": 3,
+   "notes": "catch up FDIC weeks before the first weekly run",
+   "duplicate_keys": 0,
+   "counts": {
+    "pending": 0,
+    "running": 0,
+    "succeeded": 3,
+    "no_new_data": 6,
+    "failed": 0
+   }
+  }
+ ]
+}
