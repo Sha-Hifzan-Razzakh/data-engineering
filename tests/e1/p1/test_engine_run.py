@@ -25,11 +25,11 @@ from de_core.engine import steps as engine_steps
 from de_core.errors import ReturnCode
 from de_core.silver import reconcile_keys
 from de_core.state import migrate
+from e1.p1.ecb_synth import write_synthetic_ecb
 from e1.p1.gold_dims import load_fx
 from e1.p1.gold_facts import FACT_TABLES
 from e1.replay import engine
 from tests.de_core.silver.conftest import FIXTURES, P1_PIPELINE, p1
-from tests.e1.p1.ecb_synth import write_synthetic_ecb
 
 pytestmark = pytest.mark.db
 

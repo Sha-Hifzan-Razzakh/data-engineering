@@ -17,12 +17,12 @@ from de_core.cli import app
 from de_core.errors import ReturnCode
 from de_core.load import run_extract
 from de_core.silver import run_silver
+from e1.p1.ecb_synth import write_synthetic_ecb
 from e1.p1.fx import aed_per_czk
 from e1.p1.gold_dims import build_dims, load_fx, replay_clock
 from e1.p1.gold_facts import FACT_TABLES, build_facts
 from e1.replay import engine
 from tests.e1.p1.conftest import P1_PIPELINE, Bank
-from tests.e1.p1.ecb_synth import write_synthetic_ecb
 
 pytestmark = pytest.mark.db
 

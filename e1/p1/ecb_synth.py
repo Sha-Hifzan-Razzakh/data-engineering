@@ -1,4 +1,4 @@
-"""Synthetic ECB csvdata files for tests: real layout, made-up but plausible rates.
+"""Synthetic ECB csvdata files (tests and the inspector demo): real layout, made-up rates.
 
 Rates follow a slow deterministic wave so neighbouring days differ; weekends are left out
 (ECB publishes on working days only), so carry-forward is exercised too.

@@ -53,9 +53,9 @@ def test_full_berka_facts(pg_dsn: str, tmp_path: Path) -> None:
     import time
     from datetime import date
 
+    from e1.p1.ecb_synth import write_synthetic_ecb
     from e1.p1.gold_dims import load_fx
     from e1.p1.gold_facts import build_facts
-    from tests.e1.p1.ecb_synth import write_synthetic_ecb
 
     data = os.environ.get("BERKA_DATA_DIR")
     if not data:
