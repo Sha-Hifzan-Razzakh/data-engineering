@@ -1,4 +1,4 @@
-"""``engine fx bootstrap`` and ``engine gold dims``."""
+"""``engine fx bootstrap``, ``engine gold dims`` and ``engine gold facts``."""
 
 from __future__ import annotations
 
@@ -101,3 +101,43 @@ def dims(
             f"{s.step:22} {s.table:18} inserted {s.inserted:>6,}  updated {s.updated:>6,}"
             f"  inferred {s.inferred:>4,}"
         )
+
+
+@gold_app.command("facts")
+def facts(
+    pipeline: PipelineOpt,
+    as_of: Annotated[
+        str | None,
+        typer.Option(
+            "--as-of", help="Snapshot the balances up to this day (default: replay clock)"
+        ),
+    ] = None,
+    target_dsn: DsnOpt = None,
+) -> None:
+    """Bring fact_transaction, the balance and loan snapshots and agg_account_month up to date."""
+    from e1.p1.gold_facts import build_facts
+
+    try:
+        dsn = _dsn(target_dsn)
+        result = build_facts(
+            _load(pipeline, dsn),
+            dsn=dsn,
+            as_of=None if as_of is None else _date(as_of, date.today()),
+        )
+    except DeCoreError as exc:
+        typer.echo(f"gold facts failed: {exc}", err=True)
+        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+    typer.echo(
+        f"run {result.run_id} (silver runs {result.since + 1}..{result.silver_run_id},"
+        f" snapshot through {result.clock.isoformat()}): return code {int(result.return_code)}"
+    )
+    for s in result.steps:
+        typer.echo(f"{s.step:32} {s.table:34} {s.rows:>10,}")
+    for r in result.reconciliation:
+        state = "matches" if r.matches else "MISMATCH"
+        typer.echo(
+            f"reconcile {r.entity:16} silver {r.silver_rows:>9,} {r.silver_total:>18,}"
+            f"  gold {r.gold_rows:>9,} {r.gold_total:>18,}  {state}"
+        )
+    if result.return_code not in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA):
+        raise typer.Exit(int(result.return_code))
