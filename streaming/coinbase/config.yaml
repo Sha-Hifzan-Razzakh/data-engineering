@@ -1,0 +1,26 @@
+# Coinbase Advanced Trade market data feed (public, no authentication for these channels).
+# Endpoint and channels verified against the Coinbase Advanced Trade WebSocket docs.
+websocket:
+  url: wss://advanced-trade-ws.coinbase.com
+  products: [BTC-USD, ETH-USD, SOL-USD]
+  channels: [market_trades, heartbeats]   # heartbeats keeps subscriptions open (channels close after 60-90 s idle)
+  stale_after_seconds: 15                 # no message at all for this long -> reconnect (heartbeats arrive every second)
+  max_message_bytes: 4194304
+
+backoff:
+  initial_seconds: 0.5                    # first reconnect well inside the 5-second target
+  max_seconds: 30
+  factor: 2.0
+  jitter: 0.25                            # +/- 25 percent
+
+kafka:
+  bootstrap: ${KAFKA_BOOTSTRAP:-localhost:9092}
+  schema_registry: ${SCHEMA_REGISTRY_URL:-http://localhost:8081}
+  topic: market.coinbase.trades
+  dlq_topic: e1bank.dlq
+  producer:
+    enable.idempotence: true
+    acks: all
+    linger.ms: 20
+    compression.type: zstd
+  flush_timeout_seconds: 10
