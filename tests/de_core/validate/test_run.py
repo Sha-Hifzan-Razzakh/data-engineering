@@ -141,6 +141,48 @@ def test_reprocess_discards_rows_that_still_fail(extracted: tuple[str, int]) -> 
         assert count(conn, "SELECT count(*) FROM quarantine.transaction WHERE status = 'open'") == 0
 
 
+def _clock_before_last_day(dsn: str) -> int:
+    """Move the replay clock back a day: the last day's transactions become FUTURE_DATE."""
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        last = conn.execute("SELECT max(trans_date) FROM src.transaction").fetchone()
+        assert last is not None
+        conn.execute("UPDATE src.replay_clock SET replay_date = %s - 1", (last[0],))
+        return count(conn, "SELECT count(*) FROM src.transaction WHERE trans_date = %s", (last[0],))
+
+
+def _quarantine_state(dsn: str, run_id: int) -> tuple[dict[str, int], int]:
+    with psycopg.connect(dsn) as conn:
+        statuses = dict(
+            conn.execute(
+                "SELECT status, count(*) FROM quarantine.transaction WHERE run_id = %s"
+                " GROUP BY status",
+                (run_id,),
+            ).fetchall()
+        )
+        counted = count(conn, "SELECT rows_quarantined FROM ctl.run WHERE run_id = %s", (run_id,))
+    return statuses, counted
+
+
+def test_revalidating_a_run_does_not_duplicate_quarantine(extracted: tuple[str, int]) -> None:
+    """D3/D4: a repeat validate replaces the run's open rows, never brings discarded rows back,
+    and ctl.run.rows_quarantined is the real count, not a running sum."""
+    dsn, run_id = extracted
+    late = _clock_before_last_day(dsn)
+    assert late > 0
+    for _ in range(2):
+        result = run_validation(_loaded(dsn), dsn=dsn, run_id=run_id, entities=["transaction"])
+        assert result.entity("transaction").rows_quarantined == late
+    assert _quarantine_state(dsn, run_id) == ({"open": late}, late)
+
+    rep = reprocess(_loaded(dsn), dsn=dsn, entity="transaction", discard=True)
+    assert rep.discarded == late
+    result = run_validation(_loaded(dsn), dsn=dsn, run_id=run_id, entities=["transaction"])
+    tx = result.entity("transaction")
+    assert tx.rows_quarantined == late  # still bad rows: they leave the stage ...
+    assert tx.rows_out == tx.rows_in - late
+    assert _quarantine_state(dsn, run_id) == ({"discarded": late}, late)  # ... but stay discarded
+
+
 def test_cli_validate_and_reprocess(extracted: tuple[str, int]) -> None:
     dsn, run_id = extracted
     runner = CliRunner()
@@ -151,8 +193,30 @@ def test_cli_validate_and_reprocess(extracted: tuple[str, int]) -> None:
     out = runner.invoke(
         app, ["reprocess", "-p", str(P1_PIPELINE), "-e", "transaction", "-r", "T05"], env=env
     )
-    assert out.exit_code == 0, out.output
+    assert out.exit_code == 2, out.output  # E4: nothing open to re-check is return code 2
     assert "checked 0" in out.output
+    with psycopg.connect(dsn) as conn:
+        status = conn.execute(
+            "SELECT status, return_code FROM ctl.run ORDER BY run_id DESC LIMIT 1"
+        ).fetchone()
+    assert status == ("skipped", 2)  # D6
+
+
+def test_cli_validate_exits_with_the_return_code(extracted: tuple[str, int]) -> None:
+    """E4: code 1 (or 3) is the exit status, not 0; a config error exits 4, a usage error 64."""
+    dsn, run_id = extracted
+    _clock_before_last_day(dsn)
+    runner = CliRunner()
+    env = {"E1BANK_DSN": dsn}
+    args = ["validate", "-p", str(P1_PIPELINE), "--run-id", str(run_id), "-e", "transaction"]
+    out = runner.invoke(app, args, env=env)
+    assert out.exit_code == 3, out.output  # the fixture batch is tiny: the share breaches
+    assert "return code 3" in out.output
+    out = runner.invoke(app, [*args[:-1], "no_such_entity"], env=env)
+    assert out.exit_code == 4, out.output
+    assert "unknown or disabled entities: no_such_entity" in out.output
+    out = runner.invoke(app, args, env={"E1BANK_DSN": ""})
+    assert out.exit_code == 64, out.output
 
 
 @pytest.mark.slow

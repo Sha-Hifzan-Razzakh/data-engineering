@@ -9,8 +9,9 @@ from typing import Annotated
 import psycopg
 import typer
 
+from de_core.cli_support import fail
 from de_core.config import load_config
-from de_core.errors import ConfigError, DeCoreError, ReturnCode, SchemaDriftError
+from de_core.errors import DeCoreError, SchemaDriftError
 
 PipelineOpt = Annotated[
     Path, typer.Option("--pipeline", "-p", exists=True, dir_okay=False, help="pipeline.yaml")
@@ -64,13 +65,9 @@ def silver(
             from_stage=from_stage,
         )
     except SchemaDriftError as exc:
-        typer.echo(f"schema drift, nothing loaded: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
-    except ConfigError as exc:
-        raise typer.BadParameter(str(exc)) from exc
+        raise fail("schema drift, nothing loaded", exc) from exc
     except DeCoreError as exc:
-        typer.echo(f"silver failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("silver failed", exc) from exc
     typer.echo(f"run {result.run_id}")
     for e in result.entities:
         warn = ", ".join(f"{k} {v:,}" for k, v in sorted(e.warnings.items()))
@@ -80,7 +77,7 @@ def silver(
             f"  code {int(e.return_code)}" + (f"  warnings: {warn}" if warn else "")
         )
     typer.echo(f"return code {int(result.return_code)}")
-    raise typer.Exit(int(result.return_code) if result.return_code >= 3 else 0)
+    raise typer.Exit(int(result.return_code))
 
 
 def reconcile_keys(
@@ -92,7 +89,11 @@ def reconcile_keys(
         bool, typer.Option("--allow-empty", help="Accept an empty source key set")
     ] = False,
 ) -> None:
-    """Flag silver rows whose key no longer exists at the source (and clear returning ones)."""
+    """Flag silver rows whose key no longer exists at the source (and clear returning ones).
+
+    Exits 0 when a row was flagged or revived, 2 when nothing changed, 4 on failure.
+    """
+    from de_core.silver.keys import keys_return_code
     from de_core.silver.keys import reconcile_keys as run
 
     dsn = _dsn(target_dsn)
@@ -104,11 +105,8 @@ def reconcile_keys(
             entities=entity or None,
             allow_empty=allow_empty,
         )
-    except ConfigError as exc:
-        raise typer.BadParameter(str(exc)) from exc
     except DeCoreError as exc:
-        typer.echo(f"reconcile-keys failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("reconcile-keys failed", exc) from exc
     typer.echo(f"run {run_id}")
     for r in results:
         typer.echo(
@@ -116,6 +114,7 @@ def reconcile_keys(
             f"  missing {r.missing:>6,}  deleted {r.deleted:>6,}  revived {r.revived:>6,}"
             f"  ({r.mode})"
         )
+    raise typer.Exit(int(keys_return_code(results)))
 
 
 def drift_check(
@@ -126,19 +125,18 @@ def drift_check(
     """Compare the live source with contract.yaml; exit 4 on a breaking change."""
     from de_core.silver.drift import check_drift
 
-    loaded = load_config(pipeline)
-    selected = [
-        e
-        for e in loaded.config.resolved_entities()
-        if e.entity.enabled and (not entity or e.name in entity)
-    ]
     try:
+        loaded = load_config(pipeline)
+        selected = [
+            e
+            for e in loaded.config.resolved_entities()
+            if e.entity.enabled and (not entity or e.name in entity)
+        ]
         with psycopg.connect(source_dsn or loaded.config.source.pg_connection) as src:
             reports = check_drift(loaded, source=src, entities=selected)
     except SchemaDriftError as exc:
-        typer.echo(f"breaking drift: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
-    except ConfigError as exc:
-        raise typer.BadParameter(str(exc)) from exc
+        raise fail("breaking drift", exc) from exc
+    except DeCoreError as exc:
+        raise fail("drift-check failed", exc) from exc
     for r in reports:
         typer.echo(r.describe())

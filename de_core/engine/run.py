@@ -17,7 +17,14 @@
 
 **Resume.** A run that failed after step 3 is resumed by the next ``engine run``: same run id,
 its bronze rows, steps 4-8 again, ``params.attempts`` + 1. ``ctl.step_log`` keeps every attempt's
-rows in order (failed steps included).
+rows in order (failed steps included). A run whose last attempt ended with code 3 because
+validation breached (quarantine share or a ``fail`` rule; ``params.breach = 'validation'``) is
+not resumed: its bronze batch would breach again, so it stays closed as it is and the next run
+extracts afresh (picking up fixed source rows). A run that ended 3 for another reason (gold's
+checks, e.g. a missing FX rate) still resumes.
+
+**Status.** ``ctl.run.status`` follows :func:`de_core.errors.run_status`: 0 and 1 are
+``succeeded``, 2 ``skipped``, 3 and 4 ``failed``.
 
 **Retries.** Steps 3 and 4-7 are retried on transient errors (connection drops, serialization
 failures) with exponential backoff; the counts go to ``params.retries``.
@@ -50,6 +57,7 @@ from de_core.errors import (
     DeCoreError,
     ReturnCode,
     retry,
+    run_status,
 )
 from de_core.errors.retry import RetryPolicy
 from de_core.load.extract_run import ExtractRunResult, run_extract
@@ -91,6 +99,7 @@ class EngineResult:
     observations: list[Observation] = field(default_factory=list)
     retries: dict[str, int] = field(default_factory=dict)
     message: str = ""
+    notice: str = ""  # why the last failed run was not resumed, for the CLI to print
 
     @property
     def silver_code(self) -> ReturnCode:
@@ -186,20 +195,43 @@ def _record_skipped(conn: psycopg.Connection[Any], loaded: LoadedConfig) -> int 
 
 def _resumable(
     conn: psycopg.Connection[Any], pipeline_id: str
-) -> tuple[int, dict[str, Any]] | None:
-    """The last engine run of the pipeline, if it failed after landing bronze."""
+) -> tuple[int, dict[str, Any], int | None] | None:
+    """The last engine run of the pipeline, if it failed after landing bronze:
+    ``(run_id, params, return_code)``."""
     row = conn.execute(
-        "SELECT run_id, status, params FROM ctl.run WHERE pipeline_id = %s"
+        "SELECT run_id, status, params, return_code FROM ctl.run WHERE pipeline_id = %s"
         " AND params->>'engine' = 'true' AND params->>'mode' <> 'skipped'"
         " ORDER BY run_id DESC LIMIT 1",
         (pipeline_id,),
     ).fetchone()
     if row is None:
         return None
-    run_id, status, params = row
+    run_id, status, params, code = row
     if status == "failed" and params.get("mode") == "incremental" and params.get("extracted"):
-        return int(run_id), dict(params)
+        return int(run_id), dict(params), None if code is None else int(code)
     return None
+
+
+def _breached_in_validation(
+    conn: psycopg.Connection[Any], run_id: int, params: dict[str, Any], code: int | None
+) -> bool:
+    """Did the run's last attempt end with code 3 because validation breached?
+
+    Runs closed by this version say so in ``params.breach``; for older runs, look for a
+    ``validate`` or ``silver_merge`` step with code 3 after the attempt's ``lock`` step.
+    """
+    if code != ReturnCode.QUALITY_THRESHOLD_BREACHED:
+        return False
+    if "breach" in params:
+        return bool(params["breach"] == "validation")
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM ctl.step_log WHERE run_id = %(r)s"
+        " AND step IN ('validate', 'silver_merge') AND return_code = 3 AND step_no >"
+        " (SELECT COALESCE(max(step_no), 0) FROM ctl.step_log WHERE run_id = %(r)s"
+        " AND step = 'lock'))",
+        {"r": run_id},
+    ).fetchone()
+    return bool(row and row[0])
 
 
 def _close(
@@ -210,12 +242,11 @@ def _close(
     rows_read: int | None = None,
     rows_written: int | None = None,
 ) -> None:
-    status = "succeeded" if code in _OK else "failed"
     conn.execute(
         "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s,"
         " rows_read = COALESCE(%s, rows_read), rows_written = COALESCE(%s, rows_written)"
         " WHERE run_id = %s",
-        (status, int(code), rows_read, rows_written, run_id),
+        (run_status(code), int(code), rows_read, rows_written, run_id),
     )
 
 
@@ -385,8 +416,16 @@ def _run_locked(
     pid = loaded.config.pipeline.id
     apply(conn, loaded)
     prior = _resumable(conn, pid) if resume and mode == "incremental" else None
+    notice = ""
+    if prior is not None and _breached_in_validation(conn, *prior):
+        notice = (
+            f"run {prior[0]} ended with return code 3 because validation breached: not resumed"
+            " (its bronze batch would breach again); it stays closed and a new run starts"
+        )
+        log.warning(notice, extra={"pipeline_id": pid, "run_id": prior[0]})
+        prior = None
     if prior is not None:
-        run_id, params = prior
+        run_id, params, _ = prior
         attempt = int(params.get("attempts", 1)) + 1
         conn.execute(
             "UPDATE ctl.run SET status = 'running', ended_at = NULL, return_code = NULL,"
@@ -409,8 +448,10 @@ def _run_locked(
         }
         run_id = _open_run(conn, loaded, params)
         windows = {}
-        result = EngineResult(run_id, ReturnCode.SUCCESS, mode)
-        log_step(conn, run_id, "lock", message="pipeline lock taken")
+        result = EngineResult(run_id, ReturnCode.SUCCESS, mode, notice=notice)
+        log_step(
+            conn, run_id, "lock", message="pipeline lock taken" + (f"; {notice}" if notice else "")
+        )
 
     def on_retry(step: str) -> Callable[[int, BaseException, float], None]:
         def _cb(attempt: int, exc: BaseException, delay: float) -> None:
@@ -486,7 +527,11 @@ def _run_locked(
                 message=f"{len(result.observations)} observations, {len(breached)} breached",
             )
             result.return_code = combine(codes)
-            _merge_params(conn, run_id, {"retries": result.retries})
+            breach = None
+            if result.return_code is ReturnCode.QUALITY_THRESHOLD_BREACHED:
+                silver_breached = result.silver_code is ReturnCode.QUALITY_THRESHOLD_BREACHED
+                breach = "validation" if silver_breached else "gold"
+            _merge_params(conn, run_id, {"retries": result.retries, "breach": breach})
             _close(conn, run_id, result.return_code)
         except BaseException as exc:
             code = exc.return_code if isinstance(exc, DeCoreError) else ReturnCode.FAILURE
@@ -497,7 +542,11 @@ def _run_locked(
             log.error("run failed at %s: %s", current, exc)
             try:
                 log_step(conn, run_id, f"failed:{current}", code=code, message=str(exc)[:2000])
-                _merge_params(conn, run_id, {"failed_step": current, "retries": result.retries})
+                _merge_params(
+                    conn,
+                    run_id,
+                    {"failed_step": current, "retries": result.retries, "breach": None},
+                )
                 _close(conn, run_id, code)
             except Exception:  # pragma: no cover - ctl unreachable: keep the original error
                 log.exception("could not record the failed run")

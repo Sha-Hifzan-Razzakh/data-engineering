@@ -8,8 +8,9 @@ from typing import Annotated
 
 import typer
 
+from de_core.cli_support import fail
 from de_core.config import load_config
-from de_core.errors import ConfigError, DeCoreError, ReturnCode
+from de_core.errors import DeCoreError
 
 PipelineOpt = Annotated[
     Path, typer.Option("--pipeline", "-p", exists=True, dir_okay=False, help="pipeline.yaml")
@@ -44,11 +45,8 @@ def validate(
         result = run_validation(
             load_config(pipeline), dsn=dsn, run_id=run_id, entities=entity or None
         )
-    except ConfigError as exc:
-        raise typer.BadParameter(str(exc)) from exc
     except DeCoreError as exc:
-        typer.echo(f"validate failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("validate failed", exc) from exc
     typer.echo(f"run {result.run_id}")
     for e in result.entities:
         typer.echo(
@@ -56,7 +54,7 @@ def validate(
             f"  out {e.rows_out:>9,}  code {int(e.return_code)}"
         )
     typer.echo(f"return code {int(result.return_code)}")
-    raise typer.Exit(int(result.return_code) if result.return_code >= 3 else 0)
+    raise typer.Exit(int(result.return_code))
 
 
 def reprocess(
@@ -72,7 +70,11 @@ def reprocess(
     ] = False,
     target_dsn: DsnOpt = None,
 ) -> None:
-    """Re-validate open quarantine rows; passing rows are resolved and re-staged for silver."""
+    """Re-validate open quarantine rows; passing rows are resolved and re-staged for silver.
+
+    Exits with the run's return code: 0 rows checked, 2 nothing open; 64 for an API pipeline's
+    quarantine table (not supported: rerun the interval with ``engine pipeline entity``).
+    """
     from de_core.validate.run import reprocess as run_reprocess
 
     dsn = _dsn(target_dsn)
@@ -80,12 +82,10 @@ def reprocess(
         result = run_reprocess(
             load_config(pipeline), dsn=dsn, entity=entity, rule=rule, discard=discard
         )
-    except ConfigError as exc:
-        raise typer.BadParameter(str(exc)) from exc
     except DeCoreError as exc:
-        typer.echo(f"reprocess failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("reprocess failed", exc) from exc
     typer.echo(
         f"run {result.run_id}  checked {result.checked}  resolved {result.resolved}"
         f"  discarded {result.discarded}  still open {result.still_open}"
     )
+    raise typer.Exit(int(result.return_code))

@@ -1,1 +1,2 @@
-"""Pipeline state: migrations and (in later PRs) the ctl repository."""
+"""Pipeline state: the Alembic migrations (``migrate``), the ``engine db`` commands and the
+table locks that serialise MERGEs (``locks``)."""

@@ -22,7 +22,7 @@ import psycopg
 from psycopg import sql
 
 from de_core.config import LoadedConfig, apply
-from de_core.errors import ReturnCode
+from de_core.errors import ReturnCode, run_status
 from e1.p1 import fx
 
 log = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ def _open_run(conn: psycopg.Connection[Any], loaded: LoadedConfig, params: dict[
 
 
 def _close_run(conn: psycopg.Connection[Any], run_id: int, code: ReturnCode, rows: int) -> None:
-    status = "succeeded" if code in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA) else "failed"
+    status = run_status(code)  # 0/1 succeeded, 2 skipped, 3/4 failed (de_core.errors)
     conn.execute(
         "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s, rows_written = %s"
         " WHERE run_id = %s",
@@ -119,7 +119,7 @@ def _log_step(
     message: str,
     code: ReturnCode = ReturnCode.SUCCESS,
 ) -> None:
-    status = "succeeded" if code in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA) else "failed"
+    status = run_status(code)
     conn.execute(
         "INSERT INTO ctl.step_log (run_id, step_no, step, entity, status, return_code, rows,"
         " message, ended_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())",

@@ -102,7 +102,8 @@ because 5432 was taken; use 5432 if it is free and change the DSN to match.
 
 ```bash
 sudo apt-get install -y postgresql-16          # if missing
-sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /tmp/pg/data -U postgres --auth=trust
+sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /tmp/pg/data -U postgres --auth=trust \
+    -E UTF8 --locale=C.UTF-8
 sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/pg/data \
     -o "-p 5433 -c wal_level=logical" -l /tmp/pg/server.log start
 psql -h localhost -p 5433 -U postgres \
@@ -116,6 +117,9 @@ CREATE ROLE
 CREATE DATABASE
 ```
 
+Keep `-E UTF8`: without it `initdb` under a `C`/`POSIX` locale makes a `SQL_ASCII` cluster, and
+`engine db upgrade` refuses a database that is not UTF8 (step 4).
+
 The role is a superuser to match the Docker image, where `POSTGRES_USER` is a superuser. A
 superuser is not required for the steps in this guide, but `de-inspect demo --create` needs a
 role that may create databases.
@@ -124,6 +128,12 @@ role that may create databases.
 
 ```console
 $ engine db upgrade
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Schemas and control tables for Epic 1.
+INFO  [alembic.runtime.migration] Running upgrade 0001 -> 0002, Replayed core-banking source (src) and the replay staging schema.
+INFO  [alembic.runtime.migration] Running upgrade 0002 -> 0003, API extract log and response schema snapshots (P2 columns tab).
+INFO  [alembic.runtime.migration] Running upgrade 0003 -> 0004, Transactional outbox and CDC prerequisites for P4.
 $ psql "$E1BANK_DSN" -c "select version_num from public.alembic_version"
  version_num 
 -------------
@@ -131,7 +141,8 @@ $ psql "$E1BANK_DSN" -c "select version_num from public.alembic_version"
 (1 row)
 ```
 
-`engine db upgrade` prints nothing on success. It applies four Alembic migrations: the schemas
+`engine db upgrade` logs each revision it applies (to stderr) and prints nothing more when the
+database is already at the head. It applies four Alembic migrations: the schemas
 `src`, `bronze`, `silver`, `gold`, `quarantine`, `ctl`, `stage` and the `ctl` control tables
 (`0001`), the Berka `src` and `replay` tables (`0002`), `ctl.api_extract` and
 `ctl.schema_snapshot` (`0003`), and `src.outbox` (`0004`).
@@ -434,7 +445,8 @@ runs mypy on Python 3.12; see [Troubleshooting](troubleshooting.md).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Invalid value: pass --target-dsn or set E1BANK_DSN` (exit 2) | `E1BANK_DSN` not exported in this shell | `set -a; . ./.env; set +a` or `export E1BANK_DSN=...` |
+| `Invalid value: pass --target-dsn or set E1BANK_DSN` (exit 64) | `E1BANK_DSN` not exported in this shell | `set -a; . ./.env; set +a` or `export E1BANK_DSN=...` |
+| `error: DatabaseEncodingError: database 'e1bank' uses encoding SQL_ASCII; the warehouse needs UTF8 ...` from `engine db upgrade` (exit 4) | The cluster was created by `initdb` without `-E UTF8` under a `C` locale | Recreate the database with `createdb -E UTF8 -T template0 --locale=C.UTF-8 e1bank`, or the cluster with `initdb -E UTF8 --locale=C.UTF-8` |
 | `password authentication failed for user "e1bank"` | `.env` password (`change-me`) differs from the one the Postgres volume was created with (`e1bank` when `.env` was absent) | Use the password the volume was created with, or `make down`, `docker volume rm` the `pgdata` volume and `make up` again |
 | `failed to connect to the docker API` on `make up` | Docker not running | Start Docker, or use [Option B](#option-b-a-local-postgres-without-docker) |
 | ``Invalid value: replay not initialised: run `replay init` first`` | `engine replay init` not run on this database | Run `init` first |
