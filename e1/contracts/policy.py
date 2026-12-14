@@ -1,6 +1,6 @@
 """Policy-as-code checks over the catalog, the governance SQL and the contracts.
 
-python -m e1.contracts.policy    # exit 1 on any violation
+python -m e1.contracts.policy    # exit 1 on any violation, 64 on a usage error
 
 P01 (control G01): every pii column has a mask, and the governance SQL attaches it.
 P02: every gold table has an owner, a grain, a registered version and a contract file.
@@ -11,10 +11,11 @@ P05: every masked column's contract property carries its mask tag.
 
 from __future__ import annotations
 
+import argparse
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, get_args
+from typing import Any, NoReturn, get_args
 
 import yaml
 
@@ -129,8 +130,22 @@ def check(
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
-    del argv
+#: Exit status for a command-line usage error (EX_USAGE); argparse would use 2.
+EX_USAGE = 64
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EX_USAGE, f"{self.prog}: error: {message}\n")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _Parser(
+        prog="python -m e1.contracts.policy",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    ).parse_args(argv)  # takes no options; --help prints the checks above and exits 0
     violations = check()
     for v in violations:
         print(v, file=sys.stderr)
