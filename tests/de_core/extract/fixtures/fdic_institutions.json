@@ -1,0 +1,42 @@
+{
+ "meta": {
+  "total": 2,
+  "parameters": {
+   "filters": "ACTIVE:1",
+   "limit": "10",
+   "offset": "0"
+  },
+  "index": {
+   "name": "institutions"
+  }
+ },
+ "data": [
+  {
+   "data": {
+    "CERT": 3511,
+    "NAME": "Example National Bank",
+    "CITY": "Springfield",
+    "STALP": "IL",
+    "ACTIVE": 1,
+    "ESTYMD": "1888-01-01",
+    "ID": "3511"
+   },
+   "score": 0
+  },
+  {
+   "data": {
+    "CERT": 628,
+    "NAME": "Example Trust Company",
+    "CITY": "Columbus",
+    "STALP": "OH",
+    "ACTIVE": 1,
+    "ESTYMD": "1902-05-12",
+    "ID": "628"
+   },
+   "score": 0
+  }
+ ],
+ "totals": {
+  "count": 2
+ }
+}

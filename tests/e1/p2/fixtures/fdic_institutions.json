@@ -1,0 +1,5 @@
+[
+  {"CERT": 1001, "NAME": "Gulf Trust Bank", "ADDRESS": "1 Harbor Way", "CITY": "Galveston", "STALP": "tx", "STNAME": "Texas", "ZIP": "77550", "ACTIVE": 1, "ESTYMD": "01/15/1990", "BKCLASS": "N", "OFFICES": 12, "WEBADDR": "www.gulftrust.example", "DATEUPDT": "2024-07-01", "ID": "1001"},
+  {"CERT": 1002, "NAME": "Desert Savings Bank", "ADDRESS": "88 Mesa Road", "CITY": "Tucson", "STALP": "AZ", "STNAME": "Arizona", "ZIP": "85701", "ACTIVE": 0, "ESTYMD": "1975-06-02", "BKCLASS": "SB", "OFFICES": 0, "WEBADDR": "", "DATEUPDT": "2024-06-20", "ID": "1002"},
+  {"CERT": 1003, "NAME": "Harbor National Bank", "ADDRESS": "400 Pier St", "CITY": "Norfolk", "STALP": "VA", "STNAME": "Virginia", "ZIP": "23510", "ACTIVE": 1, "ESTYMD": "03/30/2001", "BKCLASS": "N", "OFFICES": 4, "WEBADDR": "www.harbornational.example", "DATEUPDT": "2024-05-15", "ID": "1003"}
+]

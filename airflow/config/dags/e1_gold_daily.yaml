@@ -1,0 +1,35 @@
+# Builds P1 gold and the P2 gold tables once both the Berka silver load and the FX rates update.
+dag_id: e1_gold_daily
+description: Daily gold build, scheduled on assets
+schedule_assets: [e1/silver/berka, e1/silver/fx_rate_daily]
+timezone: Asia/Dubai
+start_date: 2026-09-01
+max_active_runs: 1
+priority_weight: 10
+tags: [e1, p1, p2, gold]
+tasks:
+  - task_id: build_dimensions
+    group: gold
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: gold_dimensions}
+  - task_id: build_facts
+    group: gold
+    depends_on: [build_dimensions]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: gold_facts}
+  - task_id: build_aggregates
+    group: gold
+    depends_on: [build_facts]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: gold_aggregates}
+  - task_id: reconcile
+    depends_on: [build_aggregates]
+    callable: e1.orchestration.placeholders.placeholder
+    params: {step: gold_reconcile}
+    short_circuit_on_return_code: [3]
+publishes: [e1/gold/daily]
+on_failure: [log, alert, ctl_run_failed]
+# Asset-triggered runs have no 08:00 logical slot, so the deadline counts from queueing.
+deadline:
+  reference: dagrun_queued_at
+  interval: 2h
