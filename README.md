@@ -6,7 +6,9 @@ Personal data engineering workspace: pipelines, ETL, SQL, Spark, Airflow and exp
 
 | Folder | What goes here |
 |---|---|
-| `pipelines/` | Python ETL/ELT code: extract, transform, load modules and shared helpers |
+| `de_core/` | Domain-free pipeline library shared by every epic (config, metadata, SQL generation, extract, load, validate, state, observe, errors) |
+| `e1/` | Epic 1 code: UAE bank data platform |
+| `specs/` | Specs per epic and project |
 | `sql/` | SQL scripts: DDL, stored procedures, views, ad-hoc analysis (`ddl/`, `procs/`, `queries/`) |
 | `spark/` | PySpark / Databricks jobs |
 | `airflow/dags/` | Airflow DAG definitions |
@@ -20,12 +22,13 @@ Personal data engineering workspace: pipelines, ETL, SQL, Spark, Airflow and exp
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-pytest
+make install
+make lint types test
 ```
 
 ## Conventions
 
 - Secrets live in `.env` (never committed); copy `.env.example` to start.
-- One pipeline per subfolder under `pipelines/`, each with its own `README.md`.
+- Work lands through PRs into `epic/e1`; see `specs/E1-uae-bank/` and the PR plan.
+- Database tests use a temporary Postgres cluster locally, or `E1_TEST_DSN` in CI.
 - Pipelines should be idempotent: re-running a load must not duplicate rows.
