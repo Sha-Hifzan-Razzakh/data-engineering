@@ -19,7 +19,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -30,6 +30,7 @@ import psycopg
 from de_core.state import migrate
 from e1.replay import engine
 from streaming import register_connectors, register_schemas
+from streaming.cli_args import parse_no_options
 
 log = logging.getLogger("streaming.cdc_smoke")
 
@@ -152,7 +153,8 @@ def check_loan_status_changed() -> None:
     log.info("LoanStatusChanged ok for loan %s", FINISHED_LOAN)
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    parse_no_options("streaming.cdc_smoke", __doc__, argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     migrate.upgrade(DSN)
     engine.init(DSN, FIXTURES, reset=True)

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from enum import IntEnum, StrEnum
 
+#: Exit status of a CLI usage error (bad option, missing DSN, a command that doesn't apply):
+#: ``EX_USAGE`` from sysexits.h, outside the 0-4 return codes so automation can tell them apart.
+EX_USAGE = 64
+
 
 class ReturnCode(IntEnum):
     """Return code every pipeline step reports (Overview tab, Layers and naming)."""
@@ -13,6 +17,21 @@ class ReturnCode(IntEnum):
     NO_NEW_DATA = 2
     QUALITY_THRESHOLD_BREACHED = 3
     FAILURE = 4
+
+
+_RUN_STATUS = {
+    ReturnCode.SUCCESS: "succeeded",
+    ReturnCode.SUCCESS_WITH_QUARANTINE: "succeeded",
+    ReturnCode.NO_NEW_DATA: "skipped",
+    ReturnCode.QUALITY_THRESHOLD_BREACHED: "failed",
+    ReturnCode.FAILURE: "failed",
+}
+
+
+def run_status(code: ReturnCode | int) -> str:
+    """The ``ctl.run.status`` of a run that ended with ``code``; every writer of ``ctl.run`` uses
+    this: 0 and 1 are ``succeeded``, 2 is ``skipped``, 3 and 4 are ``failed``."""
+    return _RUN_STATUS[ReturnCode(code)]
 
 
 class ErrorClass(StrEnum):
@@ -71,6 +90,27 @@ class LockNotAcquiredError(DeCoreError):
 
     error_class = ErrorClass.PERMANENT
     return_code = ReturnCode.NO_NEW_DATA
+
+
+class CommandUsageError(DeCoreError):
+    """The command can't do what was asked for this pipeline (for example ``engine reprocess``
+    on a quarantine table it doesn't support). Raised before any ``ctl.run`` is opened; the CLI
+    prints the message and exits 64 (:data:`EX_USAGE`)."""
+
+    error_class = ErrorClass.CONFIG
+
+
+def exit_code_for(exc: BaseException) -> int:
+    """The CLI exit status for an error: 64 for :class:`CommandUsageError`, the error's own
+    return code for other de_core errors (2 for a held lock, 3 for a quality breach), else 4."""
+    if isinstance(exc, CommandUsageError):
+        return EX_USAGE
+    if isinstance(exc, DeCoreError) and exc.return_code not in (
+        ReturnCode.SUCCESS,
+        ReturnCode.SUCCESS_WITH_QUARANTINE,
+    ):
+        return int(exc.return_code)
+    return int(ReturnCode.FAILURE)
 
 
 _TRANSIENT_BUILTINS: tuple[type[BaseException], ...] = (

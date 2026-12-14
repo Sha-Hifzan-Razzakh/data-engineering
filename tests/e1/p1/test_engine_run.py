@@ -292,6 +292,76 @@ def test_missing_fx_rate_returns_3_keeps_silver_and_the_watermark(ran: tuple[Ban
     assert gold(dsn) == before_gold
     assert watermarks(dsn) == marks
     assert ("gold:check", "failed") in steps(dsn, result.run_id)  # type: ignore[arg-type]
+    params = one(dsn, "SELECT params FROM ctl.run WHERE run_id = %s", (result.run_id,))
+    assert params["breach"] == "gold"
+    # D2: a code 3 that is not a validation breach still resumes into the same run
+    again = run_pipeline(bank.loaded, dsn=dsn)
+    assert again.resumed and again.run_id == result.run_id and again.attempt == 2
+    assert again.notice == ""
+
+
+def test_validation_breach_is_not_resumed(ran: tuple[Bank, int]) -> None:
+    """D2/D4: a run that ended 3 because a source row broke a quarantine rule is closed as it
+    is; the next run extracts afresh (so a fixed source row gets through) instead of resuming
+    into the same bronze batch, and rows_quarantined stays the true count."""
+    bank, _ = ran
+    dsn = bank.dsn
+    src(  # T02 NEGATIVE_AMOUNT: quarantined, and 1 of 1 rows breaches the threshold
+        dsn,
+        "UPDATE src.transaction SET amount = -5, updated_at = now() WHERE trans_id = %s",
+        (TRANS,),
+    )
+    bad = run_pipeline(bank.loaded, dsn=dsn)
+    assert bad.return_code == ReturnCode.QUALITY_THRESHOLD_BREACHED
+    status, code, quarantined, params = one(
+        dsn,
+        "SELECT status, return_code, rows_quarantined, params FROM ctl.run WHERE run_id = %s",
+        (bad.run_id,),
+    )
+    assert (status, code, quarantined, params["breach"]) == ("failed", 3, 1, "validation")
+
+    src(  # the source is fixed
+        dsn,
+        "UPDATE src.transaction SET amount = 304, updated_at = now() WHERE trans_id = %s",
+        (TRANS,),
+    )
+    cli = CliRunner().invoke(app, ["run", str(P1_PIPELINE), "--target-dsn", dsn])
+    assert cli.exit_code == 0, cli.output
+    assert f"run {bad.run_id} ended with return code 3 because validation breached" in cli.output
+    assert "resumed" not in cli.output.split("not resumed")[-1]
+    latest = one(dsn, "SELECT max(run_id) FROM ctl.run WHERE params->>'engine' = 'true'")
+    assert latest > bad.run_id  # type: ignore[operator]
+    assert silver_amount(dsn) == 304
+    assert one(
+        dsn,
+        "SELECT status, return_code, rows_quarantined, params->>'attempts' FROM ctl.run"
+        " WHERE run_id = %s",
+        (bad.run_id,),
+    ) == ("failed", 3, 1, "1")  # left as it was, never re-attempted
+    assert (
+        one(dsn, "SELECT count(*) FROM quarantine.transaction WHERE run_id = %s", (bad.run_id,))
+        == 1
+    )
+
+
+def test_config_error_inside_the_run_is_recorded_and_exits_4(
+    bank: Bank, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E2: a ConfigError after the run opened closes it with 4 and the CLI exits 4 (not 2)."""
+    from de_core.engine import run as engine_run
+    from de_core.errors import ConfigError
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise ConfigError("entity transaction: bad contract")
+
+    monkeypatch.setattr(engine_run, "_drift", broken)
+    cli = CliRunner().invoke(app, ["run", str(P1_PIPELINE), "--target-dsn", bank.dsn])
+    assert cli.exit_code == 4, cli.output
+    assert "engine run failed: entity transaction: bad contract" in cli.output
+    assert "Traceback" not in cli.output
+    assert one(
+        bank.dsn, "SELECT status, return_code FROM ctl.run ORDER BY run_id DESC LIMIT 1"
+    ) == ("failed", 4)
 
 
 def test_one_amount_change_changes_one_silver_row_and_one_gold_row(ran: tuple[Bank, int]) -> None:
@@ -443,7 +513,7 @@ def test_cli_engine_run(bank: Bank) -> None:
     bad = CliRunner().invoke(
         app, ["run", str(P1_PIPELINE), "--target-dsn", bank.dsn, "--rebuild-layer", "bronze"]
     )
-    assert bad.exit_code != 0
+    assert bad.exit_code == 64, bad.output  # E1: a usage error, not "no new data"
 
 
 def test_gold_cli_takes_the_pipeline_lock(ran: tuple[Bank, int]) -> None:

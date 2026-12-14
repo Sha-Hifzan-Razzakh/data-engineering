@@ -98,7 +98,7 @@ night (`gov.backup_log`).
 by `e1_p2_dld`.
 
 **DSN.** A database connection string, such as
-`postgresql://e1bank:change-me@localhost:5432/e1bank`. Most commands read `E1BANK_DSN`.
+`postgresql://e1bank:e1bank@localhost:5432/e1bank`. Most commands read `E1BANK_DSN`.
 
 ## E
 

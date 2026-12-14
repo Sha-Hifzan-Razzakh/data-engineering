@@ -1,4 +1,4 @@
-"""``engine db`` commands. PR-04 registers this app on the main CLI."""
+"""``engine db`` commands: apply or roll back the migrations, logging each revision."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ def upgrade(
     revision: str = typer.Argument("head"),
     dsn: str | None = typer.Option(None, help="Postgres DSN; defaults to E1BANK_DSN"),
 ) -> None:
-    """Apply migrations up to REVISION."""
-    migrate.upgrade(_dsn(dsn), revision)
+    """Apply migrations up to REVISION (prints each revision it applies)."""
+    migrate.upgrade(_dsn(dsn), revision, log=True)
 
 
 @app.command()
@@ -32,5 +32,5 @@ def downgrade(
     revision: str = typer.Argument("base"),
     dsn: str | None = typer.Option(None, help="Postgres DSN; defaults to E1BANK_DSN"),
 ) -> None:
-    """Roll migrations back to REVISION."""
-    migrate.downgrade(_dsn(dsn), revision)
+    """Roll migrations back to REVISION (prints each revision it removes)."""
+    migrate.downgrade(_dsn(dsn), revision, log=True)

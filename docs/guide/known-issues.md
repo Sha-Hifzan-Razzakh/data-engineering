@@ -1,72 +1,54 @@
 # Known issues
 
 These problems turned up while the guides were written: each writer ran the commands they
-document on a local Postgres 16 and on the fixture data. None of them is fixed yet. Each entry
-says what goes wrong, how to see it, and where the code is, so the fix can be a small PR. The
-guides already warn about the ones that affect daily operation.
+document on a local Postgres 16 and on the fixture data. Most were fixed in the "fix known issues"
+change; the table at the top says how. The rest are still open and listed below with where the code
+is, so each can be a small PR.
 
 Severity: **High** blocks a pipeline or gives wrong numbers. **Medium** confuses operators or
 automation. **Low** is stale text or an unused setting.
 
 ## Contents
-- [Data and run state](#data-and-run-state)
-- [Exit codes and error handling](#exit-codes-and-error-handling)
-- [Deployment and environment](#deployment-and-environment)
-- [Configuration accepted but not used](#configuration-accepted-but-not-used)
-- [Coverage gaps](#coverage-gaps)
-- [Stale text](#stale-text)
+- [Fixed](#fixed)
+- [Still open: configuration accepted but not used](#still-open-configuration-accepted-but-not-used)
+- [Still open: coverage gaps](#still-open-coverage-gaps)
 
-## Data and run state
+## Fixed
 
-| # | Severity | Issue | How to see it | Where |
-|---|---|---|---|---|
-| D1 | High | `python -m e1.catalog.export` fails on a real P1 database: `ArrowInvalid: Column '_run_id' is declared non-nullable but contains nulls`. The `-1` unknown members and inferred members carry NULL `_run_id` (and `birth_date` on `gold.dim_client`), while the catalog and data dictionary declare them NOT NULL. Blocks the P6 Parquet load path. | Run P1 on the fixture bank, then the export. | `e1/catalog/export.py`, `e1/p1/gold_dims.py`, `docs/e1/data_dictionary.md` |
-| D2 | High | A run that ends with code 3 because of bad source rows resumes into the same bronze batch on every later `engine run`, so it returns 3 again (attempt 2, 3, …). Only `engine run --no-resume` gets past it. | Insert a row that breaks a quarantine rule, run twice. | `de_core/engine/run.py` (resume path) |
-| D3 | High | Running `engine validate --run-id N` again appends that run's failing rows to quarantine again, including rows already discarded (2 bad rows became 6). `run_validation` never clears the run's earlier quarantine rows, unlike `run_silver` (`_clear_run_quarantine`). | `engine validate --run-id N` twice. | `de_core/validate/run.py` |
-| D4 | Medium | `ctl.run.rows_quarantined` keeps adding on every validation of the same run (resumes, repeated validates), so it overstates the count (8 shown for 2 real rows). | Same as D2/D3. | `de_core/engine/run.py` (`log_result`) |
-| D5 | Medium | `engine reprocess` fails on the API pipelines' quarantine tables (CFPB, FDIC, DLD) with `UndefinedColumn: column "quarantine_id" does not exist`, even when they are empty. Those tables have `_run_id`/`_ingested_at` and no `quarantine_id`/`failed_rules`. | `engine reprocess` on `e1_p2_cfpb`. | `de_core/validate/quarantine.py`, `de_core/pipeline/api_pipeline.py` |
-| D6 | Medium | `ctl.run.status` differs by writer for the same return code: code 3 is `failed` for engine runs but `succeeded` for API pipelines, reprocess and P5; code 1 is `failed` for the P1 gold/fx commands. | Compare `ctl.run` rows after each command. | `de_core/engine/run.py`, `de_core/pipeline/api_pipeline.py`, `e1/p5/*` |
-| D7 | Medium | `streaming.ops.latency` and `streaming.ops.reconcile` crash with `UndefinedTable` on a fresh database; they don't create the stream tables. | Run them before the stream jobs. | `streaming/ops/latency.py`, `streaming/ops/reconcile.py` |
-| D8 | Medium | The P3 concurrency guard prints "exiting with code 2" but exits 0, so the later job tasks still run. | Start two silver runs. | `spark/e1_p3/src/03_silver_trades.py` |
+| # | Was | Now |
+|---|---|---|
+| D1 | `python -m e1.catalog.export` failed on a real P1 database: NULL `_run_id` on the unknown (-1) and inferred dimension members, and NULL `birth_date` on `gold.dim_client`. | Dimension rows without a run are stamped with the run that refreshes them (`stamp_dimension_runs` in `e1/p1/gold_dims.py`), so `_run_id` stays NOT NULL. `dim_client.birth_date`, `birth_year`, `gender` and `fact_transaction.client_age_at_transaction` are declared nullable (they are empty for unknown and inferred members). Contracts `dim_client` and `fact_transaction` moved to 2.0.0. A database built before the fix exports after one more `engine gold dims` or `engine run`. |
+| D2 | A run that ended with code 3 from validation resumed into the same bronze batch and returned 3 forever. | A validation breach is recorded as `params.breach = "validation"` and is not resumed: the next `engine run` says why and starts a fresh run. Code 3 from other steps (e.g. missing FX rates) still resumes. |
+| D3 | `engine validate` run twice duplicated quarantine rows, including discarded ones. | Validation clears the run's open rows first and never re-inserts a row the run already has as resolved or discarded (matched on `_row_hash`). |
+| D4 | `ctl.run.rows_quarantined` added up on every validation of the same run. | Recomputed from the quarantine tables. |
+| D5 | `engine reprocess` crashed on the CFPB, FDIC and DLD quarantine tables (`UndefinedColumn quarantine_id`). | It refuses API-pipeline quarantine tables before opening a run, names the alternative (`engine pipeline entity ... --start --end`) and exits 64. |
+| D6 | `ctl.run.status` differed by writer for the same code. | One mapping, `de_core.errors.run_status`: 0 and 1 → `succeeded`, 2 → `skipped`, 3 and 4 → `failed`, used by every writer (engine, API pipelines, reprocess, P1 gold/fx, P5, P3 silver). Older rows written as `succeeded` with code 2 stay as they were. |
+| D7 | `streaming.ops.latency` and `streaming.ops.reconcile` crashed on a fresh database. | Both create their tables; `reconcile` exits 2 with "run the stream jobs first" when its ledger is empty. |
+| D8 | The P3 concurrency guard printed "exiting with code 2" but exited 0. | It exits 2, so the later tasks don't run (the job run shows as failed; its retry checks the guard again). A skipped-not-failed run would need a notebook task value; see the comment in `spark/e1_p3/databricks.yml`. |
+| E1–E4 | Exit 2 meant both "no new data" and "bad command"; return codes were passed through unevenly; crashes exited 1 or 2. | Usage errors exit 64. Every command that produces a return code exits with it. A config error exits 4 (and is recorded as 4 when a run was open). Any other crash prints one line and exits 4; `DE_DEBUG=1` shows the traceback. See [CLI reference](cli-reference.md). |
+| E5 | Raw tracebacks from `pipeline gold` before `config apply`, `match review list` before the first match run, `drift-check` with a bad config. | Clear messages and defined exit codes. |
+| E6 | `engine db upgrade` printed nothing. | It logs each revision it applies. |
+| E7 | Some `python -m` tools ignored `--help` and ran (or crashed). | They print usage and exit 0; unknown options exit 64. |
+| E8 | `engine db upgrade` failed with a `TypeError` on a SQL_ASCII database. | It refuses a non-UTF8 database with the `createdb -E UTF8` / `initdb -E UTF8` fix; the test cluster is created as UTF8. |
+| V1–V2 | The Airflow image lacked `specs/` and `sql/`; containers got `E1BANK_DSN` with host `localhost`; the DLD landing folder wasn't mounted. | The image holds an editable install with `specs/`, `sql/`, `migrations/`; compose sets the DSN to `postgres:5432` (override with `AIRFLOW_E1BANK_DSN`) and mounts `data/landing/dld`; unused `AIRFLOW_CONN_*` lines removed. Checked by tests and the CI image job (not run here: no Docker). |
+| V3–V5, V8 | Passwords and env vars disagreed between `.env.example`, the Makefile and the tools; the Inspector read `E1_DSN`; `make install` lacked the API extra. | One local password (`e1bank`); `.env.example` lists every variable the code reads (kept true by `tests/test_env_example.py`); the Inspector reads `INSPECT_DSN`, then `E1BANK_DSN` (`E1_DSN` is a deprecated alias); `make install` installs `.[dev,api]`. |
+| V6 | `make types` failed with numpy 2.5. | mypy targets Python 3.12, as CI and the images do. |
+| V7 | P6 `source_root` had no default; the P3 catalog defaulted to a catalog Terraform never creates. | `source_root` is documented as required (`--var` / `BUNDLE_VAR_source_root`); the P3 catalog has no default, so a target without one fails at deploy. Checked by `tests/test_bundles.py`. |
+| C4 | The P1 `pipeline.yaml` named a missing build file. | Removed; every `build:`/`ddl:` path in the specs is now checked by a test. |
+| G6 | `/complaints/summary` returned 501. | Implemented on `gold.fact_complaint` (503 with a clear message before P2 gold exists). |
+| — | Stale "pending" docstrings, the P5 step messages as Python dict reprs, "silver runs 5..4" from `engine gold facts`. | Rewritten; P5 messages are JSON; `gold facts` says "no silver runs after N". |
 
-## Exit codes and error handling
-
-| # | Severity | Issue | Where |
-|---|---|---|---|
-| E1 | Medium | Exit code 2 means two things: "no new data / skipped" and every CLI usage error (missing DSN, `BadParameter`, replay errors). Automation can't tell them apart. | `de_core/cli.py` and Typer defaults |
-| E2 | Medium | A `ConfigError` raised inside `engine run` is recorded in `ctl.run` as code 4, but the CLI exits 2. | `de_core/cli.py` (`run`) |
-| E3 | Medium | Uncaught exceptions in `engine pipeline entity`, `match run`, `config apply` and `reprocess` exit 1, the same as "succeeded with quarantine". | `de_core/cli.py`, `e1/p5/cli.py` |
-| E4 | Medium | Return codes are passed through unevenly: `engine extract` exits 0 whatever it prints; `engine gold facts` exits 0 on code 2 while `engine pipeline gold` exits 2; `validate` and `silver` only pass through 3 and 4. | `de_core/cli.py`, `e1/p1/cli.py` |
-| E5 | Low | Raw tracebacks instead of a message: `engine pipeline gold` before `config apply` (ForeignKeyViolation on `ctl.run.pipeline_id`); `engine match review list` before the first `match run` (`UndefinedTable ctl.match_review`); `engine drift-check` with an invalid config (`ConfigError`). | as listed |
-| E6 | Low | `engine db upgrade` prints nothing: `migrations/env.py` never applies `alembic.ini`'s logging config. | `migrations/env.py` |
-| E7 | Low | `python -m e1.contracts.policy --help` ignores `--help` and runs the check; `streaming.smoke`, `streaming.cdc_smoke`, `streaming.ops.price_e2e` run straight away on `--help`. | those modules |
-| E8 | Low | `engine db upgrade` fails on a SQL_ASCII database (`initdb` without UTF-8): `TypeError: cannot use a string pattern on a bytes-like object`. `tests/conftest.py` runs plain `initdb`. Workaround in [troubleshooting](troubleshooting.md). | `migrations/`, `tests/conftest.py` |
-
-## Deployment and environment
-
-| # | Severity | Issue | Where |
-|---|---|---|---|
-| V1 | High | The Airflow image copies and installs only `de_core` and `e1`, but the callables find `specs/` and `sql/` next to the package, so P1 and P2 tasks can't load their configs or SQL in the container. `data/landing/dld` is not mounted either. (From reading the code; not run, no Docker here.) | `airflow/Dockerfile`, `docker-compose.airflow.yml` |
-| V2 | High | Inside the Airflow containers `E1BANK_DSN` comes from `.env` with host `localhost`, which doesn't reach the database (`postgres:5432` in compose). The callables read `E1BANK_DSN`; the `AIRFLOW_CONN_*` entries in `.env.example` are read by nothing. | `.env.example`, `docker-compose.airflow.yml`, `e1/orchestration/*` |
-| V3 | Medium | Passwords disagree: `.env.example` uses `change-me`, while the Makefile `INSPECT_DSN` default and the streaming jobs' built-in DSNs assume `e1bank`. Copying `.env.example` breaks them. | `Makefile`, `streaming/*`, `.env.example` |
-| V4 | Medium | The Inspector reads `INSPECT_DSN`, then `E1_DSN`; every other tool uses `E1BANK_DSN`, and `E1_DSN` is used nowhere else. | `de_core/inspect/settings.py` |
-| V5 | Low | `make install` installs `.[dev]` only; CI and `de-inspect serve` need `.[dev,api]`. | `Makefile` |
-| V6 | Low | `make types` fails with numpy 2.5: mypy targets `python_version = "3.11"`, and numpy's stubs use 3.12 syntax. CI pins an older numpy through the resolver, so it passes there. | `pyproject.toml` (`[tool.mypy]`) |
-| V7 | Low | The P6 bundle variable `source_root` has no default and no target sets it (pass `--var`). The P3 bundle's base catalog default `e1_bank` is not a Terraform catalog (the dev/prod targets override it). | `spark/e1_p6/databricks.yml`, `spark/e1_p3/databricks.yml` |
-| V8 | Low | `E1_DLD_LANDING`, `E1_ALERT_WEBHOOK` and `DUBAI_PULSE_*` are read by the code but missing from `.env.example`. | `.env.example` |
-
-## Configuration accepted but not used
+## Still open: configuration accepted but not used
 
 | # | Issue | Where |
 |---|---|---|
 | C1 | `alerts:` in `pipeline.yaml` is validated but nothing acts on it; P1 lists an `email` hook that no code implements, and `ctl_run_failed` only logs. | `de_core/config/models.py`, `e1/orchestration/alerts.py` |
 | C2 | `entities[].passthrough` and `entities[].quality_profile` are never read. The gold keys `kind`, `scd`, `natural_key`, `grain`, `unknown_member`, `inferred_members`, `partition`, `depends_on` are only validated or descriptive. | `de_core/config/*` |
 | C3 | `load_type: cdc` is accepted, but the extractor treats it like `full`. | `de_core/extract/*` |
-| C4 | The P1 `pipeline.yaml` `gold:` block names `build: sql/gold/dim_date.sql`, which doesn't exist (the real file is `sql/e1/p1/gold/refresh/010_dim_date.sql`). It is never executed today, but would fail if `engine pipeline gold` were pointed at P1. | `specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml` |
 | C5 | `specs/E1-uae-bank/P5-counterparty-master/match/pipeline.yaml` is not pipeline v2, so `engine config validate` rejects it; its `schedule: after e1/gold/daily` isn't wired to any DAG. | P5 spec |
 | C6 | The `sink` reconciliation layer is allowed by the check constraint but nothing writes it; `setup_logging` (JSON logs) is never called by the `engine` CLI. | `migrations/`, `de_core/observe/logging.py` |
 
-## Coverage gaps
+## Still open: coverage gaps
 
 | # | Gap |
 |---|---|
@@ -75,17 +57,3 @@ automation. **Low** is stale text or an unused setting.
 | G3 | P5 never sets `gold.bank_quarter.counterparty_sk` or `gold.fact_property_transaction.developer_sk`, though their DDL comments say "until P5". |
 | G4 | The catalog, contracts, masks and backups cover only the 18 P1 tables. P2–P5 PII columns (CFPB complaint narrative, DLD broker phone and email) and `gold.agg_customer_segment` are not covered. |
 | G5 | `cdc_to_silver` is missing from the consumer-lag jobs. |
-| G6 | The gold API's `/complaints/summary` still returns 501 "arrives with P2 gold (E1-PR-16)", but that gold exists now. |
-
-## Stale text
-
-Docstrings and comments that describe work as pending after it landed: `e1/p1/__init__.py`
-("facts follow in PR-10"), `e1/replay/cli.py` and `data/README.md` ("mounted by a later PR"),
-`e1/orchestration/dag_spec.py` ("switch to that import once merged"), `e1/p3/landing.py`,
-`e1/p5/lock.py`, `e1/p5/scoring.py`, the P5 match spec header, `streaming/coinbase/logs.py`, and the
-intro of `spark/e1_p3/README.md`. Also: the P5 `standardise` step message is a Python dict repr,
-not JSON, and `engine gold facts` prints "silver runs 5..4" when there is nothing new.
-
-Fixed in this docs PR: the wrong DAG ids in [the backfill runbook](../e1/runbooks/backfill.md), the
-run-params key in [the inspector spec](../inspector/SPEC.md), and the bare `replay` commands in
-`streaming/README.md`.

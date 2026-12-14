@@ -46,8 +46,8 @@ pre-commit install
 ```
 
 Install `[dev,api]`, not only `[dev]`: the `api` extra brings `uvicorn` (for `de-inspect serve`
-and the gold API) and `psycopg-pool`. CI installs the same pair. (`make install` runs
-`pip install -e ".[dev]"` and `pre-commit install`, so it leaves `api` out.) Other extras:
+and the gold API) and `psycopg-pool`. CI installs the same pair, and so does `make install`
+(`pip install -e ".[dev,api]"` and `pre-commit install`). Other extras:
 `spark` (PySpark and Delta), `stream` (Kafka, Avro, RabbitMQ clients), `match`, `azure`.
 
 Check the two command-line tools:
@@ -69,14 +69,18 @@ Every command is listed in the [CLI reference](cli-reference.md).
 ## 2. Configure the environment
 
 ```bash
-cp .env.example .env               # git-ignored; edit the passwords
+cp .env.example .env               # git-ignored; change the passwords on a shared machine
 set -a; . ./.env; set +a           # export the values into this shell
 echo "$E1BANK_DSN"
 ```
 
-`.env.example` sets `E1BANK_DSN=postgresql://e1bank:change-me@localhost:5432/e1bank`. Almost
-every `engine` command reads `E1BANK_DSN`, and the P1 config uses it too
-(`source.connection: ${E1BANK_DSN}`). Every variable is described in the
+`.env.example` sets `E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank`, the same
+user, password and database that `docker-compose.yml`, the Makefile, the Inspector and the
+streaming jobs use by default, so a copied `.env` works with all of them. Almost every `engine`
+command reads `E1BANK_DSN`, and the P1 config uses it too (`source.connection: ${E1BANK_DSN}`).
+If you change `E1BANK_PASSWORD`, change the password in `E1BANK_DSN` with it (and do it before
+the first `make up`: the volume keeps the password it was created with). `.env.example` lists
+every environment variable the repo reads, each with a comment; all are described in the
 [configuration reference](configuration-reference.md#environment-variables).
 
 ## 3. Start Postgres
@@ -102,19 +106,23 @@ because 5432 was taken; use 5432 if it is free and change the DSN to match.
 
 ```bash
 sudo apt-get install -y postgresql-16          # if missing
-sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /tmp/pg/data -U postgres --auth=trust
+sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /tmp/pg/data -U postgres --auth=trust \
+    -E UTF8 --locale=C.UTF-8
 sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/pg/data \
     -o "-p 5433 -c wal_level=logical" -l /tmp/pg/server.log start
 psql -h localhost -p 5433 -U postgres \
-    -c "CREATE ROLE e1bank LOGIN SUPERUSER PASSWORD 'change-me'" \
+    -c "CREATE ROLE e1bank LOGIN SUPERUSER PASSWORD 'e1bank'" \
     -c "CREATE DATABASE e1bank OWNER e1bank"
-export E1BANK_DSN=postgresql://e1bank:change-me@localhost:5433/e1bank
+export E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5433/e1bank
 ```
 
 ```console
 CREATE ROLE
 CREATE DATABASE
 ```
+
+Keep `-E UTF8`: without it `initdb` under a `C`/`POSIX` locale makes a `SQL_ASCII` cluster, and
+`engine db upgrade` refuses a database that is not UTF8 (step 4).
 
 The role is a superuser to match the Docker image, where `POSTGRES_USER` is a superuser. A
 superuser is not required for the steps in this guide, but `de-inspect demo --create` needs a
@@ -124,6 +132,12 @@ role that may create databases.
 
 ```console
 $ engine db upgrade
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Schemas and control tables for Epic 1.
+INFO  [alembic.runtime.migration] Running upgrade 0001 -> 0002, Replayed core-banking source (src) and the replay staging schema.
+INFO  [alembic.runtime.migration] Running upgrade 0002 -> 0003, API extract log and response schema snapshots (P2 columns tab).
+INFO  [alembic.runtime.migration] Running upgrade 0003 -> 0004, Transactional outbox and CDC prerequisites for P4.
 $ psql "$E1BANK_DSN" -c "select version_num from public.alembic_version"
  version_num 
 -------------
@@ -131,7 +145,8 @@ $ psql "$E1BANK_DSN" -c "select version_num from public.alembic_version"
 (1 row)
 ```
 
-`engine db upgrade` prints nothing on success. It applies four Alembic migrations: the schemas
+`engine db upgrade` logs each revision it applies (to stderr) and prints nothing more when the
+database is already at the head. It applies four Alembic migrations: the schemas
 `src`, `bronze`, `silver`, `gold`, `quarantine`, `ctl`, `stage` and the `ctl` control tables
 (`0001`), the Berka `src` and `replay` tables (`0002`), `ctl.api_extract` and
 `ctl.schema_snapshot` (`0003`), and `src.outbox` (`0004`).
@@ -378,7 +393,8 @@ $ curl -s localhost:8197/api/v1/inspect/health
 {"status":"ok","db":"ok","version":"0.1.0"}
 ```
 
-(The app build was tested on a copy of `inspector/`.) To inspect your own database instead, use `make inspect INSPECT_DSN="$E1BANK_DSN"`.
+(The app build was tested on a copy of `inspector/`.) To inspect your own database instead, run
+`make inspect`: `de-inspect` and the Makefile fall back to `E1BANK_DSN` when `INSPECT_DSN` is unset.
 PII columns are masked unless `INSPECT_SHOW_PII=true`. Every screen is described in the
 [inspector user guide](inspector-user-guide.md).
 
@@ -412,10 +428,9 @@ The 51 errors were all Spark tests (`tests/e1/p3`, `tests/streaming/spark`) in a
 cannot download the Delta Lake jars from Maven; `tests/streaming/spark/test_job.py` alone passes
 (4 passed). Without the `spark` extra and network access, expect the same.
 
-`make types` failed in this sandbox with
-`numpy/__init__.pyi: error: Type statement is only supported in Python 3.12 and greater`: mypy is
-set to `python_version = "3.11"` and the installed numpy (2.5) ships stubs with 3.12 syntax. CI
-runs mypy on Python 3.12; see [Troubleshooting](troubleshooting.md).
+`make types` checks with `python_version = "3.12"` (`[tool.mypy]`), the version CI and the
+images run: numpy 2.5 ships stubs with 3.12-only syntax that mypy cannot read when it targets
+3.11. Ruff (`target-version = "py311"`) still rejects 3.12-only syntax in the repo's own code.
 
 ## Where to go next
 
@@ -434,15 +449,16 @@ runs mypy on Python 3.12; see [Troubleshooting](troubleshooting.md).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Invalid value: pass --target-dsn or set E1BANK_DSN` (exit 2) | `E1BANK_DSN` not exported in this shell | `set -a; . ./.env; set +a` or `export E1BANK_DSN=...` |
-| `password authentication failed for user "e1bank"` | `.env` password (`change-me`) differs from the one the Postgres volume was created with (`e1bank` when `.env` was absent) | Use the password the volume was created with, or `make down`, `docker volume rm` the `pgdata` volume and `make up` again |
+| `Invalid value: pass --target-dsn or set E1BANK_DSN` (exit 64) | `E1BANK_DSN` not exported in this shell | `set -a; . ./.env; set +a` or `export E1BANK_DSN=...` |
+| `error: DatabaseEncodingError: database 'e1bank' uses encoding SQL_ASCII; the warehouse needs UTF8 ...` from `engine db upgrade` (exit 4) | The cluster was created by `initdb` without `-E UTF8` under a `C` locale | Recreate the database with `createdb -E UTF8 -T template0 --locale=C.UTF-8 e1bank`, or the cluster with `initdb -E UTF8 --locale=C.UTF-8` |
+| `password authentication failed for user "e1bank"` | The password in `E1BANK_DSN` differs from the one the Postgres volume was created with (`E1BANK_PASSWORD` at the first `make up`; `e1bank` by default) | Use the password the volume was created with, or `make down`, `docker volume rm` the `pgdata` volume and `make up` again |
 | `failed to connect to the docker API` on `make up` | Docker not running | Start Docker, or use [Option B](#option-b-a-local-postgres-without-docker) |
 | ``Invalid value: replay not initialised: run `replay init` first`` | `engine replay init` not run on this database | Run `init` first |
 | `Invalid value: replay already initialised; pass reset=True to start over` | `init` run twice | Add `--reset` (wipes `src` and staging) |
 | `nothing to replay: the clock is at the last staged day` | The fixture bank ends on 2021-03-05 | `engine replay init --reset --data-dir ...` to start over, or load the full dataset |
 | ``no CZK rate in silver.fx_rate_daily for ... (run `engine fx bootstrap` first)`` | FX rates do not cover the replay dates | Run `engine fx bootstrap` for the range (step 6) |
 | `error: the database already has a ctl schema` from `de-inspect demo` | The demo needs an empty database | Pick a new database name or drop the old one |
-| `install the api extra: pip install -e ".[api]"` from `de-inspect serve` | Installed with `make install` (`[dev]` only) | `pip install -e ".[dev,api]"` |
-| `make inspect` cannot connect | The Makefile default `INSPECT_DSN` uses password `e1bank` | `make inspect INSPECT_DSN="$E1BANK_DSN"` |
+| `install the api extra: pip install -e ".[api]"` from `de-inspect serve` | Installed with `pip install -e ".[dev]"` | `make install` or `pip install -e ".[dev,api]"` |
+| `make inspect` cannot connect | `INSPECT_DSN` (or, when unset, `E1BANK_DSN`) is not exported or has the wrong password | `export E1BANK_DSN=...` or `make inspect INSPECT_DSN=...` |
 
 More symptoms are in [Troubleshooting](troubleshooting.md).

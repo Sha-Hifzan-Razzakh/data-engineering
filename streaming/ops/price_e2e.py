@@ -47,6 +47,7 @@ from typing import Any
 
 import psycopg
 
+from streaming.cli_args import parse_no_options
 from streaming.coinbase.config import DEFAULT_CONFIG, ProducerConfig, load_config
 from streaming.coinbase.producer import CoinbaseProducer
 from streaming.coinbase.sink import KafkaSink
@@ -483,7 +484,8 @@ def check_reconciliation_and_lag(dsn: str, settings_env: dict[str, str], checkpo
     return messages
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    parse_no_options("streaming.ops.price_e2e", __doc__, argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     dsn = os.environ.get("E1BANK_DSN", "postgresql://e1bank:e1bank@localhost:5432/e1bank")
     root = Path(tempfile.mkdtemp(prefix="price-e2e-"))

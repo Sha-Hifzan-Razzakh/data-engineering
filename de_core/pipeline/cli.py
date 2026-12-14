@@ -1,4 +1,8 @@
-"""``engine tables ...`` and ``engine run ...`` commands for API and file pipelines."""
+"""``engine tables ...`` and ``engine pipeline ...`` commands for API and file pipelines.
+
+``pipeline entity`` and ``pipeline gold`` exit with the run's return code. An error that isn't a
+return code (config, database) prints one line and exits 4 (:mod:`de_core.cli_support`).
+"""
 
 from __future__ import annotations
 
@@ -9,9 +13,10 @@ from typing import Literal
 
 import typer
 
+from de_core.cli_support import fail
 from de_core.config.loader import load_config
 from de_core.db import connect
-from de_core.errors import ConfigError
+from de_core.errors import DeCoreError
 from de_core.pipeline.api_pipeline import Interval, build_gold, ensure_gold, run_entity
 from de_core.pipeline.tables import ensure_pipeline_tables
 
@@ -39,14 +44,14 @@ def ensure_cmd(
     dsn: str | None = typer.Option(None, help="Postgres DSN; defaults to E1BANK_DSN"),
 ) -> None:
     """Create or evolve every entity's bronze, silver, staging, quarantine and gold tables."""
+    target = _dsn(dsn)
     try:
         loaded = load_config(path, require_env=False)
-    except ConfigError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(code=1) from exc
-    with connect(_dsn(dsn), autocommit=True) as conn:
-        reports = ensure_pipeline_tables(conn, loaded.config)
-        ensure_gold(conn, loaded)
+        with connect(target, autocommit=True) as conn:
+            reports = ensure_pipeline_tables(conn, loaded.config)
+            ensure_gold(conn, loaded)
+    except DeCoreError as exc:
+        raise fail("tables ensure failed", exc) from exc
     for r in reports:
         added = sum(len(v) for v in r.columns_added.values())
         typer.echo(f"{r.entity}: created {len(r.created)}, columns added {added}")
@@ -71,17 +76,21 @@ def run_entity_cmd(
     if end is not None:
         until = _when(end)
         interval = (_when(start) if start else until, until)
-    loaded = load_config(path)
+    target = _dsn(dsn)
     run_mode: Literal["api", "bulk"] = "api" if mode == "api" else "bulk"
-    with connect(_dsn(dsn), autocommit=True) as conn:
-        result = run_entity(
-            conn,
-            loaded,
-            entity,
-            mode=run_mode,
-            interval=interval,
-            allow_bulk_reload=allow_bulk_reload,
-        )
+    try:  # run_entity closes its run with code 4 before an error reaches here
+        loaded = load_config(path)
+        with connect(target, autocommit=True) as conn:
+            result = run_entity(
+                conn,
+                loaded,
+                entity,
+                mode=run_mode,
+                interval=interval,
+                allow_bulk_reload=allow_bulk_reload,
+            )
+    except DeCoreError as exc:
+        raise fail("pipeline entity failed", exc) from exc
     typer.echo(
         f"run {result.run_id}: code {int(result.return_code)}, landed {result.landed}, "
         f"merged {result.merged}, quarantined {result.quarantined}"
@@ -95,8 +104,12 @@ def run_gold_cmd(
     dsn: str | None = typer.Option(None, help="Postgres DSN; defaults to E1BANK_DSN"),
 ) -> None:
     """Refresh the pipeline's gold tables from silver rows changed since the last gold run."""
-    loaded = load_config(path)
-    with connect(_dsn(dsn), autocommit=True) as conn:
-        run_id, code = build_gold(conn, loaded)
+    target = _dsn(dsn)
+    try:
+        loaded = load_config(path)
+        with connect(target, autocommit=True) as conn:
+            run_id, code = build_gold(conn, loaded)
+    except DeCoreError as exc:
+        raise fail("pipeline gold failed", exc) from exc
     typer.echo(f"gold run {run_id}: code {int(code)}")
     raise typer.Exit(code=int(code))

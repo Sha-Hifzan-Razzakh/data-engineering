@@ -144,6 +144,25 @@ def test_cli_extract_and_replay(bank: str) -> None:
     assert help_.exit_code == 0 and "advance" in help_.stdout
 
 
+def test_cli_extract_exits_with_the_return_code(bank: str) -> None:
+    """E4: ``engine extract`` exits with the code it prints; a run with no new rows is 2 and
+    ``skipped`` (D6)."""
+    runner = CliRunner()
+    with psycopg.connect(bank, autocommit=True) as conn:
+        conn.execute("DELETE FROM src.card")  # nothing to read for this entity
+    args = ["extract", str(P1_PIPELINE), "-e", "card"]
+    again = runner.invoke(app, args, env={"E1BANK_DSN": bank})
+    assert "return code 2" in again.stdout, again.output
+    assert again.exit_code == 2, again.output
+    with psycopg.connect(bank) as conn:
+        row = conn.execute(
+            "SELECT status, return_code FROM ctl.run ORDER BY run_id DESC LIMIT 1"
+        ).fetchone()
+    assert row == ("skipped", 2)
+    missing = runner.invoke(app, args, env={"E1BANK_DSN": ""})
+    assert missing.exit_code == 64, missing.output  # E1: usage error, not 2
+
+
 @pytest.mark.slow
 def test_full_berka_extract_matches_src(pg_dsn: str) -> None:
     data_dir = os.environ.get("BERKA_DATA_DIR")

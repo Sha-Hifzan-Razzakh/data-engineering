@@ -3,7 +3,7 @@ apiVersion: v3.1.0
 kind: DataContract
 id: e1-bank-gold-fact-transaction
 name: fact_transaction
-version: 1.0.0
+version: 2.0.0
 status: active
 domain: e1_bank
 dataProduct: e1_uae_bank_data_platform
@@ -134,8 +134,8 @@ schema:
   - name: client_age_at_transaction
     logicalType: integer
     physicalType: smallint
-    description: Whole years.
-    required: true
+    description: Whole years; null when the owner is the unknown or an inferred client.
+    required: false
     classification: confidential
   - name: _run_id
     logicalType: integer

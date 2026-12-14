@@ -18,8 +18,21 @@ RUN pip install --no-cache-dir \
       apache-airflow-providers-http \
       --constraint "${CONSTRAINTS_URL}"
 
-# The shared library and epic code, importable from DAGs as de_core and e1.
-COPY --chown=airflow:root pyproject.toml /opt/repo/pyproject.toml
-COPY --chown=airflow:root de_core /opt/repo/de_core
-COPY --chown=airflow:root e1 /opt/repo/e1
-RUN pip install --no-cache-dir /opt/repo
+# The shared library and epic code, importable from DAGs as de_core and e1, plus the files the
+# task callables resolve next to the package (Path(__file__).parents[2] and find_repo_root):
+# pipeline configs in specs/, gold and fx SQL in sql/, and the Alembic migrations so
+# `engine db upgrade` works from a container. The editable install keeps de_core and e1 under
+# /opt/repo, so those lookups land on these copies and not on site-packages. The DLD landing
+# folder is mounted at /opt/repo/data/landing/dld by docker-compose.airflow.yml.
+USER root
+RUN install -d -o airflow -g root /opt/repo
+USER airflow
+WORKDIR /opt/repo
+COPY --chown=airflow:root pyproject.toml alembic.ini ./
+COPY --chown=airflow:root de_core ./de_core
+COPY --chown=airflow:root e1 ./e1
+COPY --chown=airflow:root specs ./specs
+COPY --chown=airflow:root sql ./sql
+COPY --chown=airflow:root migrations ./migrations
+RUN pip install --no-cache-dir -e /opt/repo
+WORKDIR /opt/airflow

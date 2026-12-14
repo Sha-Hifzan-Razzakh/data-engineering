@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS ${catalog}.ctl.p3_run (
   files_after_optimize   INT                COMMENT 'From DESCRIBE DETAIL (PR-24)',
   config_hash            STRING    NOT NULL COMMENT 'SHA-256 of databricks.yml',
   CONSTRAINT p3_run_pk PRIMARY KEY (run_id),
-  CONSTRAINT p3_run_status CHECK (status IN ('running', 'succeeded', 'failed'))
+  CONSTRAINT p3_run_status CHECK (status IN ('running', 'succeeded', 'skipped', 'failed'))
 )
 USING DELTA
 COMMENT 'P3 run log: one row per job run';

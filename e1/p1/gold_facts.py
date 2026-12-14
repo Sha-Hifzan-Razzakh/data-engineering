@@ -43,6 +43,7 @@ from e1.p1.gold_dims import (
     _open_run,
     ensure_gold_dimensions,
     replay_clock,
+    stamp_dimension_runs,
 )
 
 log = logging.getLogger(__name__)
@@ -288,6 +289,7 @@ def refresh_facts(
     rows of the same entity when both share one run.
     """
     ensure_gold_facts(conn)
+    stamp_dimension_runs(conn, run_id)
     since = _state(conn)
     clock = _clock(conn, as_of)
     high = _silver_high_water(conn)

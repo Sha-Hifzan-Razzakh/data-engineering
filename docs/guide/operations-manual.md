@@ -144,7 +144,7 @@ Prerequisites: Postgres reachable through `E1BANK_DSN` (`make up` starts the com
 see [getting started](getting-started.md)), the repo installed (`make install`).
 
 ```bash
-export E1BANK_DSN=postgresql://e1bank:change-me@localhost:5432/e1bank
+export E1BANK_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank
 P=specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
 
 engine db upgrade                                   # migrations 0001-0004
@@ -246,9 +246,13 @@ Step names, in order, for an engine run: `lock`, `schema_drift`, `extract_bronze
 | 0 | `return code 0` | Normal | Nothing |
 | 1 | `return code 1`; quarantined rows > 0 | A few rows broke a quarantine rule, below the 1% threshold | Review the quarantine ([§9](#9-quarantine-and-reprocessing)). Nothing blocks |
 | 2 | `return code 2` or `skipped (return code 2)` | No new rows, or another run held the pipeline lock | Nothing. If the source should have had data, check the replay clock or the source |
-| 3, silver | `validate`/`silver_merge` failed, `gold` skipped: `silver breached its quality threshold: gold not written` | Quarantine share above 1%, or a `fail` rule broke | Read the quarantined rows. Fix the source or the rule, then start a new run with `--no-resume` ([§9.4](#94-getting-past-a-code-3)) |
+| 3, silver | `validate`/`silver_merge` failed, `gold` skipped: `silver breached its quality threshold: gold not written` | Quarantine share above 1%, or a `fail` rule broke | Read the quarantined rows. Fix the source or the rule, then plain `engine run`: a validation breach is never resumed, so it starts a new run ([§9.4](#94-getting-past-a-code-3)) |
 | 3, gold | `gold:check` failed | P1 facts: a missing CZK rate, or gold does not reconcile with silver | Load the missing rates (`engine fx bootstrap`), then plain `engine run` (it resumes and finishes) |
-| 4 | `engine run failed: <error>` on stderr; `failed:<step>` row | An exception: source unreachable, breaking drift, SQL error | Read the message. Transient errors were already retried. Fix, then `engine run` (resumes if bronze had landed) |
+| 4 | `engine run failed: <error>` on stderr (one line; `DE_DEBUG=1` for the traceback); `failed:<step>` row | An exception: source unreachable, breaking drift, SQL error, a config error | Read the message. Transient errors were already retried. Fix, then `engine run` (resumes if bronze had landed) |
+
+`ctl.run.status` follows the code the same way for every command: 0 and 1 `succeeded`, 2
+`skipped`, 3 and 4 `failed`. The CLI exits with the code; a usage error (missing DSN, bad option)
+exits 64 instead, so a script can tell it from code 2.
 
 What a breach does **not** do: observation breaches never change the code. They are warnings to
 read.
@@ -288,15 +292,18 @@ does not open a new run. It resumes the failed one:
 A run is resumable when all of these hold: it is the pipeline's latest engine run that was not
 skipped, its status is `failed` (codes 3 and 4), its mode is `incremental`, and
 `params.extracted` is true. Backfill and rebuild runs are never resumed. A run that failed
-before bronze landed (code 4 at `extract`) is not resumable; the next run starts fresh.
+before bronze landed (code 4 at `extract`) is not resumable; the next run starts fresh. Nor is
+a run whose last attempt ended with code 3 because **validation** breached
+(`params.breach = "validation"`): its bronze would breach again, so the next run leaves it
+closed, prints `run N ended with return code 3 because validation breached: not resumed ...` and
+starts a new run. A code 3 from gold (`params.breach = "gold"`) resumes as usual.
 
 ```text
 $ engine run $P
 run 1 (incremental, resumed attempt 2): return code 0
 ```
 
-`--no-resume` starts a new run instead. Use it when re-processing the same bronze cannot help
-(see [§9.4](#94-getting-past-a-code-3)).
+`--no-resume` starts a new run instead, whatever the last run's code.
 
 ### Retries in Airflow
 
@@ -382,25 +389,23 @@ simply bad (discard it)?
 
 ### 9.4 Getting past a code 3
 
-The engine resumes a failed run with **the same bronze rows**. If those rows are bad, a resume
-quarantines them again and returns 3 again, and the watermark never moves. Seen on the fixture
-bank after fixing the two rows at the source:
+A run that breached in validation is not resumed (resuming would re-validate the same bad
+bronze rows and return 3 again). After fixing the two rows at the source:
 
 ```text
 $ engine run $P
-run 4 (incremental, resumed attempt 2): return code 3        # same bronze, same breach
-$ engine run $P --no-resume
-run 5 (incremental): extract transaction read 11 ...         # new extract sees the fixed rows
+run 4 ended with return code 3 because validation breached: not resumed (its bronze batch would breach again); it stays closed and a new run starts
+run 5 (incremental): return code 0                           # new extract sees the fixed rows
 ```
 
 So the order is:
 
 1. Fix the cause: correct the source rows, or change the rule or threshold in `quality.yaml` /
-   `pipeline.yaml` (a rule change is picked up by a resume, because rules are re-registered).
-2. If you corrected source rows: `engine run $P --no-resume`. The new run reads the same window
-   again (the watermark did not move) and sees the corrected rows.
-3. If you changed a rule: plain `engine run $P` (resume) is enough.
-4. Deal with the old run's open quarantine rows with `engine reprocess` (below).
+   `pipeline.yaml`.
+2. `engine run $P`. The new run reads the same window again (the watermark did not move), so it
+   sees corrected rows and validates with the current rules. If the rows are still bad it
+   returns 3 again, as another new run.
+3. Deal with the old run's open quarantine rows with `engine reprocess` (below).
 
 ### 9.5 `engine reprocess`
 
@@ -433,11 +438,14 @@ engine silver -p $P -e transaction --from-stage --skip-drift-check
 batch the silver load built, plus the resolved rows; MERGE makes the repeated rows "unchanged".
 
 Reprocess works on engine-layout quarantine tables (P1). API pipelines (CFPB, FDIC, DLD)
-quarantine tables have no `quarantine_id`; to retry those rows, fix the cause and reload the
-interval with `engine pipeline entity … --start … --end …` ([§14](#14-api-pipelines-cfpb-fdic-dld)).
+quarantine tables have no `quarantine_id`; `engine reprocess` refuses them with a message and
+exit 64, before opening a run. To retry those rows, fix the cause and reload the interval with
+`engine pipeline entity … --start … --end …` ([§14](#14-api-pipelines-cfpb-fdic-dld)).
 
-Do not run `engine validate` repeatedly on the same run id: it appends the run's failing rows to
-quarantine again each time (see [troubleshooting](troubleshooting.md#quarantine)).
+`engine validate` (or a resumed run) on a run id that was validated before replaces that run's
+`open` quarantine rows instead of adding to them, and never re-inserts rows already `discarded`
+or `resolved` for that run (matched on `_row_hash`). `ctl.run.rows_quarantined` is recomputed
+from the quarantine tables each time, so it is the run's real count.
 
 ---
 

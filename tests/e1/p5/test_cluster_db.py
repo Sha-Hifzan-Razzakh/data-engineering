@@ -249,6 +249,6 @@ def test_second_run_exits_while_the_lock_is_held(conn: psycopg.Connection, pg_ds
     status = conn.execute(
         "SELECT status, return_code FROM ctl.run WHERE run_id = %s", (result.run_id,)
     ).fetchone()
-    assert status == ("succeeded", 2)
+    assert status == ("skipped", 2)  # D6: code 2 is skipped for every writer
     # The lock is free again afterwards.
     assert run_match(conn, cfg).return_code == ReturnCode.SUCCESS

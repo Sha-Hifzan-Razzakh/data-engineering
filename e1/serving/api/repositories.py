@@ -142,3 +142,49 @@ class SegmentRepository:
         return self._conn.execute(
             query, {**scope.params(), "month": month, "region": region}
         ).fetchall()
+
+
+class ComplaintRepository:
+    """P2 CFPB gold: ``gold.fact_complaint``, one row per complaint (not region-scoped)."""
+
+    def __init__(self, conn: DictConnection, schema: str = "gold") -> None:
+        self._conn = conn
+        self._schema = schema
+        self._table = sql.Identifier(schema, "fact_complaint")
+
+    def exists(self) -> bool:
+        row = self._conn.execute(
+            "SELECT to_regclass(%s) IS NOT NULL AS present", (f"{self._schema}.fact_complaint",)
+        ).fetchone()
+        return bool(row and row["present"])
+
+    def latest_month(self) -> dt.date | None:
+        query = sql.SQL("SELECT max(date_received_sk) AS sk FROM {t}").format(t=self._table)
+        row = self._conn.execute(query).fetchone()
+        sk = row["sk"] if row else None
+        return None if sk is None else dt.date(sk // 10_000, sk // 100 % 100, 1)
+
+    def counts(self, month: dt.date, product: str | None, *, by_product: bool) -> list[Row]:
+        """Counts for complaints received in ``month``, overall or one row per product."""
+        first = month.year * 10_000 + month.month * 100
+        group = sql.SQL("GROUP BY f.product ORDER BY complaint_count DESC, f.product")
+        query = sql.SQL(
+            """
+            SELECT {product_col}
+                   count(*)::integer AS complaint_count,
+                   round(100.0 * count(*) FILTER (WHERE f.timely_response)
+                         / NULLIF(count(f.timely_response), 0), 2) AS timely_pct,
+                   count(*) FILTER (WHERE f.consumer_disputed)::integer AS disputed_count,
+                   count(*) FILTER (WHERE f.has_narrative)::integer AS with_narrative_count
+            FROM {t} AS f
+            WHERE f.date_received_sk BETWEEN %(first)s AND %(last)s
+              AND (%(product)s::text IS NULL OR f.product = %(product)s)
+            {group}
+            """
+        ).format(
+            product_col=sql.SQL("f.product," if by_product else ""),
+            t=self._table,
+            group=group if by_product else sql.SQL(""),
+        )
+        params = {"first": first + 1, "last": first + 31, "product": product}
+        return self._conn.execute(query, params).fetchall()

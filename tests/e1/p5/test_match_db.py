@@ -85,8 +85,14 @@ def test_run_writes_names_pairs_and_scores(conn: psycopg.Connection) -> None:
     assert run["params"]["blocking"]["pairs"] == 6
     assert run["params"]["per_source"]["dld_developer"] == -1  # view missing on this database
     steps = _rows(
-        conn, "SELECT step FROM ctl.step_log WHERE run_id = %s ORDER BY step_no", (result.run_id,)
+        conn,
+        "SELECT step, message FROM ctl.step_log WHERE run_id = %s ORDER BY step_no",
+        (result.run_id,),
     )
+    # step messages are JSON (standardise: rows per source, -1 = source missing), not dict reprs
+    assert json.loads(steps[0]["message"]) == run["params"]["per_source"]
+    assert json.loads(steps[1]["message"])["pairs"] == 6
+    assert json.loads(steps[2]["message"]) == {"auto_match": 6}
     assert [s["step"] for s in steps] == [
         "standardise",
         "block",

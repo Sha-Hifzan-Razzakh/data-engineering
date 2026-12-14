@@ -181,7 +181,7 @@ def test_empty_window_is_no_new_data(conn: psycopg.Connection) -> None:
     status = conn.execute(
         "SELECT status, return_code FROM ctl.run WHERE run_id = %s", (result.run_id,)
     ).fetchone()
-    assert status == ("succeeded", 2)
+    assert status == ("skipped", 2)  # D6: code 2 is skipped for every writer
 
 
 def test_bad_rows_are_quarantined_and_breach_returns_code_3(conn: psycopg.Connection) -> None:
@@ -205,6 +205,34 @@ def test_bad_rows_are_quarantined_and_breach_returns_code_3(conn: psycopg.Connec
         "SELECT payload ->> 'complaint_id' FROM quarantine.complaint WHERE complaint_id IS NULL"
     ).fetchone()
     assert payload == ("ABC",)  # the raw record is kept for reprocessing
+    run = conn.execute(
+        "SELECT status, return_code, rows_quarantined FROM ctl.run WHERE run_id = %s",
+        (result.run_id,),
+    ).fetchone()
+    assert run == ("failed", 3, 3)  # D6: code 3 is failed, as for engine runs
+
+
+def test_reprocess_refuses_an_api_quarantine_table(conn: psycopg.Connection, pg_dsn: str) -> None:
+    """D5: a clear refusal (exit 64) instead of UndefinedColumn quarantine_id."""
+    from typer.testing import CliRunner
+
+    from de_core.cli import app
+    from de_core.errors import EX_USAGE, CommandUsageError
+    from de_core.validate import reprocess
+    from tests.de_core.pipeline.helpers import CFPB_PIPELINE
+
+    _api(conn)  # creates quarantine.complaint (empty) in the API layout
+    dsn = pg_dsn  # conn.info.dsn drops the password, which CI's Postgres needs
+    runs = conn.execute("SELECT count(*) FROM ctl.run").fetchone()
+    with pytest.raises(CommandUsageError, match="engine pipeline entity"):
+        reprocess(load_cfpb(), dsn=dsn, entity="complaint")
+    out = CliRunner().invoke(
+        app, ["reprocess", "-p", str(CFPB_PIPELINE), "-e", "complaint", "--target-dsn", dsn]
+    )
+    assert out.exit_code == EX_USAGE, out.output
+    assert "API/file pipeline quarantine table" in out.output
+    assert "Traceback" not in out.output and "quarantine_id does not exist" not in out.output
+    assert conn.execute("SELECT count(*) FROM ctl.run").fetchone() == runs  # no run opened
 
 
 def test_duplicate_keys_keep_the_newest(conn: psycopg.Connection) -> None:

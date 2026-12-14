@@ -52,8 +52,9 @@ command group:
 | `--dsn` | `db *`, `config apply`, `tables ensure`, `pipeline *`, `replay *`, `match *`, `de-inspect demo`, `de-inspect serve` |
 | `--source-dsn` | `run`, `silver`, `reconcile-keys`, `drift-check` (default: `source.connection` in pipeline.yaml) |
 
-`de-inspect serve` is the exception: it reads `INSPECT_DSN`, then `E1_DSN`, not `E1BANK_DSN`
-(see [Configuration reference](configuration-reference.md#pipeline-inspector)).
+`de-inspect serve` reads `INSPECT_DSN` first and falls back to `E1BANK_DSN` (the old `E1_DSN`
+is a deprecated last fallback; see
+[Configuration reference](configuration-reference.md#pipeline-inspector)).
 
 **`${E1BANK_DSN}` inside pipeline.yaml.** The P1 config sets `source.connection: ${E1BANK_DSN}`.
 Commands that load a config with `require_env` on (everything except `config validate`,
@@ -77,45 +78,45 @@ stored in `ctl.run.return_code` and `ctl.step_log.return_code`, and most command
 | 3 | `QUALITY_THRESHOLD_BREACHED` | Quarantined share passed `defaults.quarantine.threshold`; gold is not written | Airflow quality gate closes (`short_circuit_on_return_code: [3]`) |
 | 4 | `FAILURE` | The run failed (source down, schema drift, bug) | Airflow retries the task |
 
-Two more exit codes come from the CLI layer, not from the engine:
+`ctl.run.status` follows one mapping for every writer (`de_core.errors.run_status`): 0 and 1
+are `succeeded`, 2 is `skipped`, 3 and 4 are `failed`.
+
+Every command that produces a return code exits with it. One more exit status comes from the CLI
+layer, not from the engine, and errors that are not a return code exit 4:
 
 | Exit | Cause |
 |---|---|
-| 1 | An invalid `pipeline.yaml` in `config validate`, `config apply` or `tables ensure`; a refused review decision in `match review`; any uncaught Python exception (Typer prints a traceback) |
-| 2 | A **usage error**: a missing or bad option, a missing DSN (`pass --target-dsn or set E1BANK_DSN`), a config error turned into `typer.BadParameter`, or a `replay` error |
+| 64 | A **usage error** (`EX_USAGE`): a missing or bad option, a missing DSN (`pass --target-dsn or set E1BANK_DSN`), an unknown command, a `replay` error, a refused `match review` decision, or `engine reprocess` on an API pipeline's quarantine table. Never 2, so it can't be mistaken for "no new data" |
+| 4 | A configuration error (an invalid `pipeline.yaml`, an unknown entity, a missing prerequisite such as `config apply`) or any other uncaught error. It prints one line (`configuration error: ...`, `error: OperationalError: ...` or `<command> failed: ...`); set `DE_DEBUG=1` for the full traceback. A run that was open is closed with return code 4 |
 
-> **Watch out.** Exit code 2 means both "no new data / skipped" and "usage error". In a shell
-> script, read the printed line (`return code 2`, `skipped`) or `ctl.run` to tell them apart.
-> Airflow tasks call the Python functions directly, so they never see the CLI's usage errors.
-
-Not every command passes its return code through as the exit code. The table in the
-[command map](#command-map) says which do.
+A shell script can branch on the exit status alone: 0-4 are return codes, 64 is a usage error.
+Airflow tasks call the Python functions directly and get the return code as a value.
 
 ## Command map
 
 | Command | What it does | Writes | Exit code |
 |---|---|---|---|
 | `engine run` | One full pipeline run (steps 1-8) | bronze, silver, gold, quarantine, `ctl.*` | The run's return code 0-4 |
-| `engine extract` | Steps 1-3 only: source to bronze | bronze, `ctl.run`, `ctl.step_log`, optionally `ctl.watermark` | 0, or 4 on a de_core error (the printed return code is not the exit code) |
-| `engine validate` | Quality profile over a bronze batch | quarantine, `stage.*`, `ctl.step_log` | 3 or 4 when the result is 3 or 4, else 0 |
-| `engine reprocess` | Re-check open quarantine rows | quarantine status, source stage | 0, or 4 |
-| `engine silver` | Validate, transform, MERGE bronze into silver | silver, quarantine, `ctl.*` | 3 or 4 when the result is 3 or 4, else 0 |
-| `engine reconcile-keys` | Mark silver rows whose key left the source | silver `_is_deleted`, `ctl.run` | 0, or 4 |
+| `engine extract` | Steps 1-3 only: source to bronze | bronze, `ctl.run`, `ctl.step_log`, optionally `ctl.watermark` | The run's return code: 0, 2 (no new rows) or 4 |
+| `engine validate` | Quality profile over a bronze batch | quarantine, `stage.*`, `ctl.step_log` | The result's return code 0-4 |
+| `engine reprocess` | Re-check open quarantine rows | quarantine status, source stage | 0, 2 (nothing open), 4; 64 on an API pipeline's quarantine |
+| `engine silver` | Validate, transform, MERGE bronze into silver | silver, quarantine, `ctl.*` | The result's return code 0-4 |
+| `engine reconcile-keys` | Mark silver rows whose key left the source | silver `_is_deleted`, `ctl.run` | 0 (rows flagged or revived), 2 (nothing changed), 4 |
 | `engine drift-check` | Compare the source with `contract.yaml` | nothing | 0, or 4 on breaking drift |
-| `engine db upgrade\|downgrade` | Alembic migrations | schemas and `ctl` tables | 0, or 1 on error |
-| `engine config validate` | Validate a pipeline.yaml, print its hash | nothing | 0, or 1 |
-| `engine config apply` | Write the config into `ctl.pipeline`, `pipeline_entity`, `column_map`, `quality_rule` | those four tables | 0, or 1 |
-| `engine tables ensure` | Create or evolve the pipeline's tables | bronze, silver, stage, quarantine, gold DDL | 0, or 1 |
+| `engine db upgrade\|downgrade` | Alembic migrations (logs each revision) | schemas and `ctl` tables | 0, or 4 on error |
+| `engine config validate` | Validate a pipeline.yaml, print its hash | nothing | 0, or 4 |
+| `engine config apply` | Write the config into `ctl.pipeline`, `pipeline_entity`, `column_map`, `quality_rule` | those four tables | 0, or 4 |
+| `engine tables ensure` | Create or evolve the pipeline's tables | bronze, silver, stage, quarantine, gold DDL | 0, or 4 |
 | `engine pipeline entity` | API or file entity: extract to bronze and load silver | bronze, silver, quarantine, `ctl.*` | The run's return code 0-4 |
 | `engine pipeline gold` | Run the pipeline's gold `build` SQL files | gold, `ctl.run`, `ctl.step_log` | 0, 2 or 4 |
 | `engine backfill create\|run\|record\|status\|list\|verify` | Backfill bookkeeping and local runs | `ctl.backfill`, `ctl.backfill_interval` | See each command |
-| `engine replay init\|advance\|prune-outbox\|status` | Berka replay into `src` | `src.*`, `replay.*`, `src.outbox` | 0, or 2 on a replay error |
-| `engine fx bootstrap` | ECB rates to daily AED rates | `bronze.ecb__exr`, `silver.fx_rate_daily` | 0, or 4 |
+| `engine replay init\|advance\|prune-outbox\|status` | Berka replay into `src` | `src.*`, `replay.*`, `src.outbox` | 0, or 64 on a replay error |
+| `engine fx bootstrap` | ECB rates to daily AED rates | `bronze.ecb__exr`, `silver.fx_rate_daily` | The run's return code (0), or 4 |
 | `engine gold dims` | P1 dimensions | `gold.dim_*` | 0, 2 (lock held) or 4 |
-| `engine gold facts` | P1 facts, snapshots, monthly aggregate | `gold.fact_*`, `gold.agg_account_month` | 0 for result 0 or 2; else the return code |
+| `engine gold facts` | P1 facts, snapshots, monthly aggregate | `gold.fact_*`, `gold.agg_account_month` | The run's return code 0-4 (2 also when the lock is held) |
 | `engine match run` | P5 counterparty matching | `silver.match_*`, `ctl.match_review`, golden records | The run's return code 0-4 |
-| `engine match review list\|accept\|reject\|undo` | Work the review queue | `ctl.match_review`, `ctl.match_decision` | 0, or 1 when refused |
-| `de-inspect demo` | Build the inspector demo database | a new database | 0, or 1 |
+| `engine match review list\|accept\|reject\|undo` | Work the review queue | `ctl.match_review`, `ctl.match_decision` | 0, or 64 when refused |
+| `de-inspect demo` | Build the inspector demo database | a new database | 0, or 4 |
 | `de-inspect serve` | Serve the read-only inspector | nothing | runs until stopped |
 
 ---
@@ -217,13 +218,20 @@ extract transaction      read         9
 **Exit code.** The run's return code (0-4). A skipped run (lock held) exits 2 and prints
 `another run holds the pipeline lock: skipped (return code 2)` on stderr.
 
+**Resume.** A run that failed after landing bronze is resumed by the next `engine run` (same run
+id, `resumed attempt N`). A run whose last attempt ended with code 3 because **validation**
+breached (quarantine share or a `fail` rule) is not resumed: the next run prints
+`run N ended with return code 3 because validation breached: not resumed ...` on stderr and
+starts a new run, which extracts the window again and so picks up fixed source rows. A code 3
+from gold (for example a missing FX rate) still resumes.
+
 **What can go wrong.**
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Invalid value: pass --target-dsn or set E1BANK_DSN` (exit 2) | No DSN | Export `E1BANK_DSN` or pass `--target-dsn` |
-| `Invalid value: --rebuild-layer is gold or silver` (exit 2) | Any other layer name | Use `gold` or `silver` |
-| `engine run failed: ...` and exit 4 | Source down, drift, SQL error | Read the message and `ctl.step_log` for the run; fix and rerun (the run resumes) |
+| `Invalid value: pass --target-dsn or set E1BANK_DSN` (exit 64) | No DSN | Export `E1BANK_DSN` or pass `--target-dsn` |
+| `Invalid value: --rebuild-layer is gold or silver` (exit 64) | Any other layer name | Use `gold` or `silver` |
+| `engine run failed: ...` and exit 4 | Source down, drift, SQL error, a config error | Read the message and `ctl.step_log` for the run; fix and rerun (the run resumes). `DE_DEBUG=1` prints the traceback |
 | `observe transaction:volume = 9.0 outside [2.0, 6.0]` | A volume, null-rate or distribution observation left its band | Informational; it does not change the return code. See [operations manual](operations-manual.md) |
 | A rerun right after a run reads the same rows again | `defaults.watermark.overlap` (5 minutes in P1) re-reads recent changes on purpose | Nothing: the MERGE keeps it idempotent |
 
@@ -264,8 +272,8 @@ first use with the source's column types plus audit columns (`_run_id`, `_ingest
 **Output.** `run <id>  cutoff <timestamp>`, then one line per entity with rows written and pages
 read, then `return code N`.
 
-**Exit code.** 0 when the extract finishes (whatever return code it prints), 4 on a de_core
-error, 2 on a config error.
+**Exit code.** The return code it prints: 0 when rows landed, 2 when nothing was new (the run
+is recorded as `skipped`), 4 on an error (a config error included); 64 for a usage error.
 
 **What can go wrong.** Using `--advance-watermark` and then not loading silver skips those
 changes for the next `engine run`. Prefer `engine run` unless you are debugging extraction.
@@ -318,7 +326,10 @@ district        in         2  quarantined       0  out         2  code 0
 return code 0
 ```
 
-**Exit code.** 3 or 4 when the overall return code is 3 or 4; otherwise 0 (codes 1 and 2 exit 0).
+**Exit code.** The overall return code (0-4). A config error (for example an unknown `--entity`)
+exits 4. Validating a run again replaces its `open` quarantine rows instead of adding to them,
+never brings back rows already `discarded` or `resolved`, and recomputes
+`ctl.run.rows_quarantined` from the quarantine tables.
 
 ### engine reprocess
 
@@ -360,8 +371,12 @@ $ engine reprocess -p specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml -e t
 run 16  checked 3  resolved 0  discarded 0  still open 3
 ```
 
-**Exit code.** 0, or 4 on a de_core error. The full quarantine workflow is in the
-[operations manual](operations-manual.md).
+**Exit code.** 0 when rows were checked, 2 when there was nothing open (the run is `skipped`), 4
+on an error. The API and file pipelines (CFPB, FDIC, DLD) keep their quarantine in another
+layout that `reprocess` does not support: it refuses with `error: quarantine.<table> is an
+API/file pipeline quarantine table ...` and exit 64 before opening a run; for those, fix the rule
+or the source and rerun the interval with `engine pipeline entity`. The full quarantine workflow
+is in the [operations manual](operations-manual.md).
 
 ### engine silver
 
@@ -401,7 +416,7 @@ Loads `code_map.yaml` (next to `pipeline.yaml`) into `silver.code_map` first whe
 **Output.** Per entity: bronze rows, quarantined, inserted, updated, unchanged, code and any
 warning counts; then `return code N`.
 
-**Exit code.** 3 or 4 when the result is 3 or 4, else 0. Schema drift prints
+**Exit code.** The result's return code (0-4). Schema drift prints
 `schema drift, nothing loaded: ...` and exits 4.
 
 ### engine reconcile-keys
@@ -448,7 +463,7 @@ standing_order  source keys         2  silver         2  missing      0  deleted
 district        source keys         2  silver         2  missing      0  deleted      0  revived      0  (soft)
 ```
 
-**Exit code.** 0, or 4 on a de_core error.
+**Exit code.** 0 when a row was flagged deleted or revived, 2 when nothing changed, 4 on an error.
 
 ### engine drift-check
 
@@ -484,7 +499,7 @@ src.district: no change
 **Exit code.** 4 (`breaking drift: ...`) on a dropped or retyped column when the policy is
 `fail`; otherwise 0. It writes nothing.
 
-**What can go wrong.** A config error is not caught here and prints a Python traceback (exit 1).
+**What can go wrong.** An invalid config prints `drift-check failed: ...` and exits 4.
 
 ---
 
@@ -510,9 +525,15 @@ Options:
   --help       Show this message and exit.
 ```
 
-Applies migrations up to `REVISION` (`head` by default). It prints nothing on success: check with
+Applies migrations up to `REVISION` (`head` by default) and logs each one to stderr
+(`INFO  [alembic.runtime.migration] Running upgrade 0003 -> 0004, ...`); nothing more when the
+database is already at the head. Check with
 `psql "$E1BANK_DSN" -c "select version_num from public.alembic_version"` (prints `0004` today).
-Exit 2 when no DSN is given; exit 1 with a traceback when the database is unreachable.
+Exit 64 when no DSN is given; exit 4 with one line (`error: OperationalError: ...`) when the
+database is unreachable. A database that is not UTF8 (`SQL_ASCII`, from `initdb` without `-E UTF8`
+under a `C` locale) is refused with `error: DatabaseEncodingError: database '...' uses encoding
+SQL_ASCII; the warehouse needs UTF8 ...` (exit 4): recreate it with
+`createdb -E UTF8 -T template0 --locale=C.UTF-8 <name>`.
 
 ### engine db downgrade
 
@@ -564,7 +585,7 @@ $ engine config validate specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
 e1_p1_core_banking: 8 entities, hash be1578b0b5c462554d71ff7f5f3ba826379c0d8c6dbcd86f1e7966dc8e8d942e
 ```
 
-An invalid file exits 1 with one line per problem, each naming the field path:
+An invalid file exits 4 with one line per problem, each naming the field path:
 
 ```console
 $ engine config validate /tmp/bad.yaml
@@ -716,9 +737,10 @@ $ engine pipeline gold specs/E1-uae-bank/P2-orchestration/cfpb/pipeline.yaml
 gold run 9: code 2
 ```
 
-**What can go wrong.** Running it before the pipeline exists in `ctl.pipeline` fails with a
-traceback ending in `ForeignKeyViolation ... Key (pipeline_id)=(e1_p2_cfpb) is not present in
-table "pipeline"` (exit 1). Run `engine config apply` or `engine pipeline entity` first.
+**What can go wrong.** Running it before the pipeline exists in `ctl.pipeline` prints
+``pipeline gold failed: pipeline 'e1_p2_cfpb' is not registered in ctl.pipeline: run `engine
+config apply ...` (or `engine pipeline entity`) first`` and exits 4; before the silver tables
+exist it names `engine pipeline entity` or `engine tables ensure`. No run is opened.
 
 ---
 
@@ -786,7 +808,7 @@ named in an `airflow/config/dags/*.yaml` `callable:` works, for example
 `e1.p2.cfpb.load_complaints`. Prints the backfill status line.
 
 **Exit code.** 0 when no interval failed, else 4. `--task` without a module prints
-`--task is module.callable` (exit 2).
+`--task is module.callable` (exit 64).
 
 ### engine backfill record
 
@@ -890,7 +912,7 @@ $ engine backfill verify 1 --table silver.transaction:trans_id
 duplicate natural keys: 0
 ```
 
-**Exit code.** 0 when there are no duplicates, 3 otherwise. A `--table` without `:keys` exits 2.
+**Exit code.** 0 when there are no duplicates, 3 otherwise. A `--table` without `:keys` exits 64.
 
 ---
 
@@ -996,7 +1018,7 @@ transactions     4 of 11
 ```
 
 All `replay` commands turn a replay error (for example, `init` not run yet) into a usage error
-(exit 2).
+(exit 64).
 
 ---
 
@@ -1029,7 +1051,8 @@ $ engine fx bootstrap -p specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml -
 run 1: 1088 ECB observations, 2190 daily rows, inserted 2190, updated 0
 ```
 
-**Exit code.** 0, or 4 (`fx bootstrap failed: ...`).
+**Exit code.** The run's return code (0), or 4 (`fx bootstrap failed: ...`). A `--start` or
+`--end` that is not `YYYY-MM-DD` exits 64.
 
 ---
 
@@ -1066,7 +1089,8 @@ run 6 (as of 2021-02-02)
 050_dim_account        gold.dim_account   inserted      0  updated      0  inferred    0
 ```
 
-**Exit code.** 0; 2 when another run holds the lock (`gold dims skipped: ...`); 4 on failure.
+**Exit code.** The run's return code (0); 2 when another run holds the lock
+(`gold dims skipped: ...`); 4 on failure.
 
 ### engine gold facts
 
@@ -1091,7 +1115,7 @@ Brings `gold.fact_transaction`, `gold.fact_account_balance_daily`, `gold.fact_lo
 
 ```console
 $ engine gold facts -p specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
-run 7 (silver runs 5..4, snapshot through 2021-02-02): return code 2
+run 7 (no silver runs after 4, snapshot through 2021-02-02): return code 2
 010_touched_transactions         _tx_touched                                 0
 020_inferred_accounts            gold.dim_account                            0
 050_snapshot_ranges              _snap_range                                 0
@@ -1110,10 +1134,11 @@ reconcile transaction      silver         9          25,152.50  gold         9  
 reconcile account_balance  silver         3          23,852.50  gold         3          23,852.50  matches
 ```
 
-"silver runs 5..4" means nothing new since run 4 (that is why the code is 2).
+"no silver runs after 4" means nothing new since run 4 (that is why the code is 2); with new
+silver runs the line reads `silver runs 5..7`.
 
-**Exit code.** 0 when the result is 0 or 2 (unlike `pipeline gold`, which exits 2); otherwise
-the return code (3 on a reconciliation mismatch, 4 on failure); 2 when the lock is held.
+**Exit code.** The run's return code: 0, 1, 2 (nothing new, or the lock is held), 3 on a
+reconciliation mismatch, 4 on failure.
 
 ---
 
@@ -1241,11 +1266,12 @@ Options:
 `accept` records a `match` decision, `reject` a `no_match` decision (the pair is split on the
 next `match run`), `undo` withdraws a decision. `--reason` is required; `--by` defaults to the
 OS user. A refused decision (for example, the review is already decided) prints
-`refused: ...` and exits 1.
+`refused: ...` and exits 64.
 
-**What can go wrong.** `engine match review list` before the first `engine match run` fails with
-`UndefinedTable: relation "ctl.match_review" does not exist` (exit 1): the run creates the
-review tables.
+Before the first `engine match run` (which creates the review tables), `review list` prints
+``no review queue yet: ctl.match_review is created by the first `engine match run` `` and exits 0;
+`accept`, `reject` and `undo` print the same after `refused:` and exit 64. An unexpected error
+in `match run` closes its run with code 4 and exits 4.
 
 ---
 
@@ -1325,7 +1351,7 @@ backfill 9; rebuild 10
 P2 runs [12, 13, 14]; backfills [1, 2]
 ```
 
-It took about 30 seconds. **Exit code** 0, or 1 (`error: ...`) when the database is not empty or
+It took about 30 seconds. **Exit code** 0, or 4 (`error: ...`) when the database is not empty or
 the fixtures are missing.
 
 ### de-inspect serve
@@ -1340,7 +1366,7 @@ Usage: de-inspect serve [OPTIONS]
 Options:
   --host <str>            interface to bind  [default: 127.0.0.1]
   --port <int>            port to listen on  [default: 8090]
-  --dsn <str>             database to inspect (default: INSPECT_DSN or E1_DSN)
+  --dsn <str>             database to inspect (default: INSPECT_DSN, else E1BANK_DSN)
   --reload / --no-reload  reload on code changes (development)  [default: no-
                           reload]
   --help                  Show this message and exit.
@@ -1348,7 +1374,7 @@ Options:
 
 Serves the API at `/api/v1/inspect` and, when `inspector/dist` exists (`make inspect-app`), the
 app at `/inspect/`. Needs the `api` extra (uvicorn); without it, it prints
-`install the api extra: pip install -e ".[api]"` and exits 1. `--dsn` overrides `INSPECT_DSN`.
+`install the api extra: pip install -e ".[api]"` and exits 4. `--dsn` overrides `INSPECT_DSN`.
 
 ```console
 $ INSPECT_DSN=postgresql://postgres@localhost:5433/e1_inspect_demo de-inspect serve --port 8197 &
@@ -1467,8 +1493,9 @@ options:
   --check     fail if generated SQL is stale
 ```
 
-`python -m e1.contracts.policy` takes no arguments (it ignores `--help`) and checks the contract
-policy:
+`python -m e1.contracts.policy` takes no options and checks the contract policy. Exit 0 when it
+passes, 1 on any violation; `--help` prints the checks (P01 to P05) and exits 0 without running
+them; an unknown option exits 64:
 
 ```console
 $ python -m e1.contracts.policy
@@ -1551,10 +1578,10 @@ stack.
 | `python -m streaming.register_connectors` | Register the Debezium connectors and wait until RUNNING |
 | `python -m streaming.register_schemas` | Register the outbox Avro schemas (BACKWARD) |
 | `python -m streaming.slot_guard` | Check logical replication slots; exits 2 on a critical slot |
-| `python -m streaming.smoke` / `streaming.cdc_smoke` | End-to-end checks (no `--help`: they run immediately) |
+| `python -m streaming.smoke` / `streaming.cdc_smoke` | End-to-end checks; they take no options. `--help` prints what they check and exits 0 without connecting; an unknown option exits 64 |
 | `python -m streaming.alerts_consumer` | Reference consumer for `alerts.notify` |
 | `python -m streaming.coinbase.producer` | Coinbase trades to Kafka |
-| `python -m streaming.ops.consumer_lag`, `.gaps`, `.latency`, `.reconcile`, `.scheduler`, `.balance_drill`, `.price_e2e` | Stream operations and drills |
+| `python -m streaming.ops.consumer_lag`, `.gaps`, `.latency`, `.reconcile`, `.scheduler`, `.balance_drill`, `.price_e2e` | Stream operations and drills (`price_e2e` takes no options; `--help` exits 0 without connecting) |
 
 ---
 
@@ -1564,34 +1591,29 @@ Every target, with what `make -n` prints (the commands it runs).
 
 | Target | Runs (`make -n`) | Notes |
 |---|---|---|
-| `install` | `pip install -e ".[dev]"` then `pre-commit install` | Does **not** install the `api` extra; `de-inspect serve` and the gold API need `pip install -e ".[dev,api]"` (what CI installs) |
+| `install` | `pip install -e ".[dev,api]"` then `pre-commit install` | The same extras CI installs; `api` is what `de-inspect serve` and the gold API need |
 | `lint` | `ruff check .` then `ruff format --check .` | Same as CI |
 | `format` | `ruff check --fix .` then `ruff format .` | Rewrites files |
-| `types` | `mypy` | Strict, packages `de_core` and `e1`, `python_version = 3.11` |
+| `types` | `mypy` | Strict, packages `de_core` and `e1`, `python_version = 3.12` (as CI) |
 | `test` | `pytest` | Database tests use `E1_TEST_DSN` or start a temporary Postgres 16 cluster |
 | `test-slow` | `pytest --run-slow` | Also runs tests marked `slow` (full Berka data needs `BERKA_DATA_DIR`) |
 | `up` | `docker compose up -d` | Base Postgres 16 only (`docker-compose.yml`) |
 | `down` | `docker compose down` | Keeps the `pgdata` volume |
 | `inspect-app` | `cd inspector && npm ci && npm run build` | Builds `inspector/dist` |
 | `inspect-demo` | `de-inspect demo --dsn postgresql://postgres@localhost:5432/e1_inspect_demo --create` | Override with `make inspect-demo INSPECT_DEMO_DSN=...` |
-| `inspect` | `cd inspector && npm ci && npm run build` then `INSPECT_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank de-inspect serve --port 8090` | Override with `make inspect INSPECT_DSN=...` |
+| `inspect` | `cd inspector && npm ci && npm run build` then `INSPECT_DSN=<INSPECT_DSN, else $E1BANK_DSN, else postgresql://e1bank:e1bank@localhost:5432/e1bank> de-inspect serve --port 8090` | Override with `make inspect INSPECT_DSN=...` |
 | `inspect-up` | `docker compose -f docker-compose.yml -f docker-compose.inspector.yml up -d --build inspector` | Inspector in Docker on port 8090 |
 
 Two Makefile variables have defaults you can override on the command line:
 
 | Variable | Default |
 |---|---|
-| `INSPECT_DSN` | `postgresql://e1bank:e1bank@localhost:5432/e1bank` |
+| `INSPECT_DSN` | `$E1BANK_DSN` from the environment, else `postgresql://e1bank:e1bank@localhost:5432/e1bank` (the `.env.example` value) |
 | `INSPECT_DEMO_DSN` | `postgresql://postgres@localhost:5432/e1_inspect_demo` |
-
-> The `INSPECT_DSN` default uses the password `e1bank` (the compose default when `.env` is
-> absent). If you copied `.env.example`, the password is `change-me`: pass
-> `make inspect INSPECT_DSN="$E1BANK_DSN"`.
 
 **What can go wrong.**
 
 | Target | Symptom | Fix |
 |---|---|---|
-| `types` | `numpy/__init__.pyi: error: Type statement is only supported in Python 3.12 and greater` | Seen in this sandbox with numpy 2.5 and Python 3.13: mypy targets 3.11 (`[tool.mypy] python_version`) but reads numpy's stubs. Pin numpy below the version that needs 3.12 syntax, or raise `python_version` |
 | `up`, `inspect-up` | `failed to connect to the docker API` | Start Docker; or use a local Postgres (see [Getting started](getting-started.md#option-b-a-local-postgres-without-docker)) |
 | `inspect-demo` | `error: the database already has a ctl schema` | Drop the demo database or pick a new name |

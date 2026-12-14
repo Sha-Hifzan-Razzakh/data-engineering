@@ -1,4 +1,5 @@
-"""``engine extract``: run steps 1-3 (extract to bronze) for a pipeline."""
+"""``engine extract``: run steps 1-3 (extract to bronze) for a pipeline; exits with the run's
+return code (0 rows landed, 2 nothing new, 4 failure)."""
 
 from __future__ import annotations
 
@@ -8,8 +9,9 @@ from typing import Annotated
 
 import typer
 
+from de_core.cli_support import fail
 from de_core.config import load_config
-from de_core.errors import ConfigError, DeCoreError
+from de_core.errors import DeCoreError
 
 
 def extract(
@@ -44,12 +46,10 @@ def extract(
             advance_watermark=advance_watermark,
             app_role=app_role,
         )
-    except ConfigError as exc:
-        raise typer.BadParameter(str(exc)) from exc
     except DeCoreError as exc:
-        typer.echo(f"extract failed: {exc}", err=True)
-        raise typer.Exit(4) from exc
+        raise fail("extract failed", exc) from exc
     typer.echo(f"run {result.run_id}  cutoff {result.cutoff.isoformat()}")
     for e in result.entities:
         typer.echo(f"{e.entity:15} {e.rows_written:>10,} rows  {e.pages:>5} pages")
     typer.echo(f"return code {int(result.return_code)}")
+    raise typer.Exit(int(result.return_code))

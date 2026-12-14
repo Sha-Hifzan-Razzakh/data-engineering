@@ -54,7 +54,13 @@ from de_core.validate.engine import (
     validate_stage,
 )
 from de_core.validate.models import QualityProfile, QualityRule, order_terms
-from de_core.validate.quarantine import ensure_quarantine, payload_columns, route_to_quarantine
+from de_core.validate.quarantine import (
+    clear_open,
+    ensure_quarantine,
+    payload_columns,
+    refresh_rows_quarantined,
+    route_to_quarantine,
+)
 from de_core.validate.registry import RegisteredRule, load_rules
 from de_core.validate.run import register
 
@@ -436,9 +442,11 @@ def _log_entity(conn: psycopg.Connection[Any], run_id: int, res: EntitySilver) -
 
 
 def latest_bronze_run(conn: psycopg.Connection[Any], pipeline_id: str) -> int:
-    """The newest succeeded run that landed bronze."""
+    """The newest run that landed bronze and didn't fail (``succeeded``, or ``skipped`` when it
+    found no new rows)."""
     row = conn.execute(
-        "SELECT max(r.run_id) FROM ctl.run r WHERE r.pipeline_id = %s AND r.status = 'succeeded'"
+        "SELECT max(r.run_id) FROM ctl.run r WHERE r.pipeline_id = %s"
+        " AND r.status IN ('succeeded', 'skipped')"
         " AND EXISTS (SELECT 1 FROM ctl.step_log l WHERE l.run_id = r.run_id"
         " AND l.step = 'extract_bronze')",
         (pipeline_id,),
@@ -595,14 +603,8 @@ def _run_silver(
 
 def _clear_run_quarantine(conn: psycopg.Connection[Any], ent: ResolvedEntity, run_id: int) -> None:
     """A rerun of the same run re-validates: drop its still-open quarantine rows first."""
-    qt = ent.quarantine_table
-    if qt is not None and _exists(conn, qt):
-        conn.execute(
-            sql.SQL("DELETE FROM {} WHERE run_id = %s AND status = 'open'").format(
-                q.table_ident(qt)
-            ),
-            (run_id,),
-        )
+    if ent.quarantine_table is not None:
+        clear_open(conn, ent.quarantine_table, run_id)
 
 
 def _load_entity(
@@ -677,10 +679,7 @@ def _load_entity(
     else:
         res.return_code = ReturnCode.SUCCESS
     if res.quarantined_target:
-        conn.execute(
-            "UPDATE ctl.run SET rows_quarantined = rows_quarantined + %s WHERE run_id = %s",
-            (res.quarantined_target, run_id),
-        )
+        refresh_rows_quarantined(conn, run_id)
     _reconcile(conn, run_id, res)
     _log_entity(conn, run_id, res)
     return res

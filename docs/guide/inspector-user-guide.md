@@ -75,9 +75,9 @@ INSPECT_DSN=postgresql://e1bank:e1bank@localhost:5432/e1bank de-inspect serve --
 ```
 
 Open <http://localhost:8090/inspect/>. `/` redirects there once `inspector/dist` exists.
-`make inspect` uses `INSPECT_DSN ?= postgresql://e1bank:e1bank@localhost:5432/e1bank`; override
-it on the command line (`make inspect INSPECT_DSN=…`) if your password differs (the
-`.env.example` password is `change-me`).
+`make inspect` uses `INSPECT_DSN` if set, else `E1BANK_DSN`, else
+`postgresql://e1bank:e1bank@localhost:5432/e1bank` (the `.env.example` values); override it on
+the command line with `make inspect INSPECT_DSN=…`.
 
 `de-inspect serve` options:
 
@@ -85,7 +85,7 @@ it on the command line (`make inspect INSPECT_DSN=…`) if your password differs
 |---|---|---|
 | `--host` | `127.0.0.1` | Interface to bind |
 | `--port` | `8090` | Port |
-| `--dsn` | `INSPECT_DSN`, else `E1_DSN` | Database to read |
+| `--dsn` | `INSPECT_DSN`, else `E1BANK_DSN` (else the deprecated `E1_DSN`) | Database to read |
 | `--reload / --no-reload` | `--no-reload` | Reload on code changes (development) |
 
 Check it is up:
@@ -175,8 +175,8 @@ All settings are environment variables read by `de_core/inspect/settings.py` whe
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INSPECT_DSN` | none | Database to read. Falls back to `E1_DSN`. It does **not** read `E1BANK_DSN` |
-| `E1_DSN` | none | Fallback for `INSPECT_DSN` |
+| `INSPECT_DSN` | none | Database to read. Falls back to `E1BANK_DSN`, the DSN every other tool reads |
+| `E1_DSN` | none | **Deprecated** alias, read only when `INSPECT_DSN` and `E1BANK_DSN` are both unset; it logs a `DeprecationWarning` |
 | `INSPECT_SHOW_PII` | `false` | `1`, `true`, `yes` or `on` shows PII values unmasked |
 | `INSPECT_API_KEY` | none | When set, every `/api/...` call needs header `X-API-Key` with this value (compared in constant time). `/health` stays open |
 | `INSPECT_REPO_ROOT` | the repo the package is installed from | Where `specs/` and `airflow/config/dags/` are |
@@ -476,7 +476,7 @@ The interactive OpenAPI page is at `/docs` on the same server.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Red `API: no database configured: set INSPECT_DSN (or E1_DSN)` | No DSN; `E1BANK_DSN` is not read | Set `INSPECT_DSN` or pass `--dsn` |
+| Red `API: no database configured: set INSPECT_DSN or E1BANK_DSN` | Neither `INSPECT_DSN` nor `E1BANK_DSN` is set in the server's environment | Export `E1BANK_DSN` or `INSPECT_DSN`, or pass `--dsn` |
 | `/health` says `"db": "error"` | Database unreachable | Check Postgres and the DSN |
 | Every screen says `missing or wrong X-API-Key` | `INSPECT_API_KEY` is set | Enter the key in the nav foot |
 | `http://localhost:8090/` is 404 | The app was not built | `make inspect-app` |

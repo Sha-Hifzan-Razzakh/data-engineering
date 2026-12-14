@@ -85,7 +85,7 @@ def _settings(request: Request) -> Settings:
 def _pool(request: Request) -> ConnectionPool[Any]:
     pool: ConnectionPool[Any] | None = request.app.state.pool
     if pool is None:
-        raise DbUnavailable("no database configured: set INSPECT_DSN (or E1_DSN)")
+        raise DbUnavailable("no database configured: set INSPECT_DSN or E1BANK_DSN")
     return pool
 
 

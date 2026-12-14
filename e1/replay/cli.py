@@ -1,4 +1,4 @@
-"""``replay`` commands: init, advance, status. Mounted under ``engine`` by a later PR."""
+"""``replay`` commands: init, advance, status, mounted as ``engine replay`` (de_core/cli.py)."""
 
 from __future__ import annotations
 

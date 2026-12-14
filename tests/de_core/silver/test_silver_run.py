@@ -300,7 +300,7 @@ def test_cli_silver_and_reconcile_keys(bank: Bank) -> None:
             "transaction",
         ],
     )
-    assert out.exit_code == 0, out.output
+    assert out.exit_code == 2, out.output  # nothing flagged or revived: return code 2
     out = runner.invoke(
         app,
         env={"E1BANK_DSN": bank.dsn},
