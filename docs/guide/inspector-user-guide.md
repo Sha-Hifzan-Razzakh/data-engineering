@@ -476,7 +476,7 @@ The interactive OpenAPI page is at `/docs` on the same server.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Red `API: no database configured: set INSPECT_DSN (or E1_DSN)` | Neither `INSPECT_DSN` nor `E1BANK_DSN` is set in the server's environment | Export `E1BANK_DSN` or `INSPECT_DSN`, or pass `--dsn` |
+| Red `API: no database configured: set INSPECT_DSN or E1BANK_DSN` | Neither `INSPECT_DSN` nor `E1BANK_DSN` is set in the server's environment | Export `E1BANK_DSN` or `INSPECT_DSN`, or pass `--dsn` |
 | `/health` says `"db": "error"` | Database unreachable | Check Postgres and the DSN |
 | Every screen says `missing or wrong X-API-Key` | `INSPECT_API_KEY` is set | Enter the key in the nav foot |
 | `http://localhost:8090/` is 404 | The app was not built | `make inspect-app` |

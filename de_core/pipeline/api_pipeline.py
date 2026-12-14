@@ -36,7 +36,7 @@ from de_core.config.apply import apply as apply_config
 from de_core.config.loader import LoadedConfig
 from de_core.config.models import ResolvedEntity
 from de_core.config.rules import expand_rule
-from de_core.errors import ConfigError, QualityThresholdError, ReturnCode
+from de_core.errors import ConfigError, QualityThresholdError, ReturnCode, run_status
 from de_core.extract.base import BaseSource
 from de_core.extract.build import build_bulk_source, build_http_source
 from de_core.extract.runner import ExtractResult, extract_to_bronze
@@ -110,8 +110,9 @@ def finish_run(
     rows_quarantined: int = 0,
     params: Mapping[str, Any] | None = None,
 ) -> None:
-    """Close the run with its return code and counts (status ``failed`` for code 4)."""
-    status = "failed" if code == ReturnCode.FAILURE else "succeeded"
+    """Close the run with its return code and counts; the status is
+    :func:`de_core.errors.run_status` (0 and 1 succeeded, 2 skipped, 3 and 4 failed)."""
+    status = run_status(code)
     with conn.transaction():
         conn.execute(
             "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s, rows_read = %s, "
@@ -508,6 +509,35 @@ def run_entity(
 # --------------------------------------------------------------------------- gold
 
 
+def _require_applied(conn: psycopg.Connection, loaded: LoadedConfig) -> None:
+    """Gold needs the pipeline in ``ctl.pipeline`` (``ctl.run`` refers to it) and its silver
+    tables; say which command to run first instead of failing on a foreign key."""
+    cfg = loaded.config
+    where = str(loaded.path) if loaded.path else "<pipeline.yaml>"
+    registered = _table_exists(conn, "ctl.pipeline") and (
+        conn.execute(
+            "SELECT 1 FROM ctl.pipeline WHERE pipeline_id = %s", (cfg.pipeline.id,)
+        ).fetchone()
+        is not None
+    )
+    if not registered:
+        raise ConfigError(
+            f"pipeline {cfg.pipeline.id!r} is not registered in ctl.pipeline: run"
+            f" `engine config apply {where}` (or `engine pipeline entity`) first"
+        )
+    missing = [e.silver for e in cfg.entities if e.silver and not _table_exists(conn, e.silver)]
+    if missing:
+        raise ConfigError(
+            f"silver tables missing: {', '.join(str(m) for m in missing)}: run"
+            f" `engine pipeline entity {where} <entity>` (or `engine tables ensure {where}`) first"
+        )
+
+
+def _table_exists(conn: psycopg.Connection, name: str) -> bool:
+    row = conn.execute("SELECT to_regclass(%s)", (name,)).fetchone()
+    return row is not None and row[0] is not None
+
+
 def _last_gold_mark(conn: psycopg.Connection, pipeline_id: str) -> int:
     row = conn.execute(
         "SELECT COALESCE(max((params ->> 'silver_max_run_id')::bigint), 0) FROM ctl.run "
@@ -535,6 +565,7 @@ def build_gold(
     Build files receive ``%(since_run_id)s`` (exclusive) and ``%(run_id)s``.
     """
     cfg = loaded.config
+    _require_applied(conn, loaded)
     root = base or find_repo_root(loaded.path.parent if loaded.path else None)
     ensure_gold(conn, loaded, root)
     since = _last_gold_mark(conn, cfg.pipeline.id)

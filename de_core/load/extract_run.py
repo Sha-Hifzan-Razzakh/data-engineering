@@ -19,7 +19,7 @@ import psycopg
 
 from de_core.config import LoadedConfig, apply
 from de_core.config.models import ResolvedEntity
-from de_core.errors import ConfigError, ReturnCode
+from de_core.errors import ConfigError, ReturnCode, run_status
 from de_core.extract.base import create_source
 from de_core.extract.postgres import PostgresSource, SourceSnapshot, WatermarkWindow
 from de_core.load.bronze import append_batch, ensure_bronze
@@ -84,12 +84,11 @@ def _close_run(
     rows_read: int = 0,
     rows_written: int = 0,
 ) -> None:
-    status = "succeeded" if code in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA) else "failed"
     with conn.transaction():
         conn.execute(
             "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s,"
             " rows_read = %s, rows_written = %s WHERE run_id = %s",
-            (status, int(code), rows_read, rows_written, run_id),
+            (run_status(code), int(code), rows_read, rows_written, run_id),
         )
 
 

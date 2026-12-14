@@ -82,37 +82,36 @@ step code wins (4 > 3 > 1 > 0 = 2); if every step returned 2, the run returns 2;
 
 ### Run status for each code
 
-`ctl.run.status` is `running`, `succeeded`, `failed` or `skipped`. Writers map codes to status
-differently, so filter on `return_code`, not on `status`, when you look for breaches:
+`ctl.run.status` is `running`, `succeeded`, `failed` or `skipped`. Every writer (`engine run`,
+`extract`, `reprocess`, `reconcile-keys`, the API pipelines and their gold, P2 DLD, P1
+`gold dims|facts` and `fx bootstrap`, `match run`) maps a return code to a status with one
+function, `de_core.errors.run_status`:
 
-| Writer | 0 | 1 | 2 | 3 | 4 |
+| Code | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
-| `engine run` | succeeded | succeeded | succeeded (`skipped` when the lock was held) | **failed** | failed |
-| `engine extract` (standalone) | succeeded | n/a | succeeded | n/a | failed |
-| `engine reconcile-keys` | succeeded | n/a | succeeded | n/a | failed |
-| `engine reprocess`, `engine pipeline entity`, `engine pipeline gold`, P2 DLD, `engine match run` | succeeded | succeeded | succeeded | **succeeded** | failed |
-| `engine gold dims`, `engine gold facts`, `engine fx bootstrap` | succeeded | failed | succeeded | failed | failed |
+| `ctl.run.status` | succeeded | succeeded | skipped | failed | failed |
+
+Rows written before this mapping existed can differ (code 3 was `succeeded` for the API
+pipelines, reprocess and P5; code 1 was `failed` for the P1 gold and fx commands; code 2 was
+`succeeded`), so `return_code` is still the safer filter over old history.
 
 ### Exit codes of the CLI
 
-Most `engine` commands exit with the run's return code, but not all of them, and two exit
-codes collide with return codes:
+Every `engine` command that produces a return code exits with it:
 
 | Command | Exit code |
 |---|---|
-| `engine run` | The run's return code; 4 on any exception |
-| `engine validate`, `engine silver` | 3 or 4 when the code is 3 or 4, else 0 |
+| `engine run`, `extract`, `validate`, `silver`, `reprocess`, `reconcile-keys` | The run's return code 0-4 |
 | `engine pipeline entity`, `engine pipeline gold`, `engine match run` | The run's return code |
+| `engine gold dims`, `engine gold facts`, `engine fx bootstrap` | The run's return code (2 when the lock is held) |
 | `engine backfill run` | 0 if no interval failed, else 4 |
 | `engine backfill verify` | 0 when no duplicate keys, else 3 |
 | `engine drift-check` | 0, or 4 on a breaking change |
-| `engine reconcile-keys`, `engine reprocess` | 0, or 4 on a de_core error |
-| Any command, bad option or missing DSN (`pass --target-dsn or set E1BANK_DSN`) | **2** (Typer usage error) |
-| `engine pipeline entity`, `engine match run`, `engine config apply` with an uncaught exception (for example a refused connection) | **1** (Python traceback) |
+| Any command, bad option or missing DSN (`pass --target-dsn or set E1BANK_DSN`), a refused `match review` decision, `reprocess` on an API pipeline's quarantine table | **64** (`EX_USAGE`) |
+| Any command, a config error or an uncaught exception (for example a refused connection) | **4**, one line on stderr (`DE_DEBUG=1` for the traceback); an open run is closed with code 4 |
 
-So in a shell script, exit 2 can mean "no new data" or "you called it wrong", and exit 1 from
-those three commands can mean a crash. Read stderr, or check `ctl.run`, before you treat 1 or
-2 as success.
+So in a shell script, exit 2 always means "no new data / skipped" and 64 means "you called it
+wrong".
 
 ---
 
@@ -237,7 +236,7 @@ matching. Created by migration 0001.
 | `return_code` | smallint | yes | | 0 to 4; required unless running |
 | `rows_read` | bigint | no | 0 | Engine: rows read from the source; API: rows landed |
 | `rows_written` | bigint | no | 0 | Engine: rows landed in bronze; API: rows merged into silver |
-| `rows_quarantined` | bigint | no | 0 | Added to by validation and silver |
+| `rows_quarantined` | bigint | no | 0 | Rows the run has in its pipeline's quarantine tables (any status); recomputed from those tables after each validation and silver load, so a re-validation never inflates it |
 
 Checks: counts `>= 0`; `ended_at >= started_at`; `status = 'running' OR return_code IS NOT NULL`.
 Index: `run_pipeline_started_idx (pipeline_id, started_at DESC)`.
@@ -260,6 +259,7 @@ Index: `run_pipeline_started_idx (pipeline_id, started_at DESC)`.
 | `resumed_at` | timestamp | Each resume | When the last resume started |
 | `retries` | object | Close | `{step: retry count}` for `extract` and `transform`; `{}` when none |
 | `failed_step` | text | On failure | `drift`, `schema_drift`, `extract`, `transform` or `observe` |
+| `breach` | text or null | Close | On code 3, where the quality gate closed: `validation` (quarantine share or a `fail` rule; the run is not resumed) or `gold` (gold checks; resumable); null otherwise |
 
 **Other writers:**
 
@@ -281,16 +281,19 @@ Index: `run_pipeline_started_idx (pipeline_id, started_at DESC)`.
 stateDiagram-v2
   [*] --> skipped: pipeline lock held (code 2)
   [*] --> running: lock taken, run opened
-  running --> succeeded: code 0, 1 or 2
+  running --> succeeded: code 0 or 1
+  running --> skipped: code 2 (nothing new)
   running --> failed: code 3 or 4
-  failed --> running: next engine run resumes it\n(failed + incremental + extracted)
+  failed --> running: next engine run resumes it\n(failed + incremental + extracted,\nnot a validation breach)
   succeeded --> [*]
   skipped --> [*]
 ```
 
 A failed run is resumed only when it was an `incremental` engine run that landed bronze
 (`params.extracted = true`) and it is the pipeline's latest non-skipped engine run. A code-3
-run counts as failed, so it is resumed too. See
+run whose breach came from validation (`params.breach = "validation"`) is not resumed: the next
+run leaves it closed and starts a new run. A code-3 run from gold (`params.breach = "gold"`) is
+resumed. See
 [operations manual: resume](operations-manual.md#7-retries-and-resume).
 
 ---

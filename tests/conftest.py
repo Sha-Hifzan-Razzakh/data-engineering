@@ -2,7 +2,7 @@
 
 Database tests get a fresh, empty database per test. In CI the database server comes
 from E1_TEST_DSN (a Postgres service container); locally a temporary Postgres 16 cluster
-is started with initdb/pg_ctl and removed after the session.
+is started with initdb/pg_ctl (UTF8, C locale) and removed after the session.
 """
 
 from __future__ import annotations
@@ -73,8 +73,23 @@ def pg_server_dsn() -> Iterator[str]:
             run_as = ["runuser", "-u", "postgres", "--"]
         else:
             pytest.skip("running as root without a postgres OS user; set E1_TEST_DSN")
+    # UTF8 whatever the caller's locale: without -E, initdb under LANG=C (or a non-UTF-8 locale)
+    # makes a SQL_ASCII cluster, which the migrations refuse (known issue E8).
     subprocess.run(
-        [*run_as, _pg_bin("initdb"), "-D", str(datadir), "-U", user, "-A", "trust", "--no-sync"],
+        [
+            *run_as,
+            _pg_bin("initdb"),
+            "-D",
+            str(datadir),
+            "-U",
+            user,
+            "-A",
+            "trust",
+            "-E",
+            "UTF8",
+            "--no-locale",
+            "--no-sync",
+        ],
         check=True,
         capture_output=True,
     )

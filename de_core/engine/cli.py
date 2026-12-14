@@ -10,8 +10,9 @@ from typing import Annotated
 
 import typer
 
+from de_core.cli_support import fail
 from de_core.config import load_config
-from de_core.errors import ConfigError, DeCoreError, ReturnCode
+from de_core.errors import ReturnCode
 
 #: Epic modules that register gold steps with the engine (optional: de_core runs without them).
 GOLD_STEP_MODULES = ("e1.p1.engine_steps",)
@@ -62,9 +63,12 @@ def run(
 
     if rebuild_layer not in (None, "gold", "silver"):
         raise typer.BadParameter("--rebuild-layer is gold or silver")
+    if rebuild_layer and (from_ or to):
+        raise typer.BadParameter("a run is either a rebuild or a backfill, not both")
     dsn = target_dsn or os.environ.get("E1BANK_DSN")
     if not dsn:
         raise typer.BadParameter("pass --target-dsn or set E1BANK_DSN")
+    backfill_from, backfill_to = _ts(from_), _ts(to)
     env = {**os.environ}
     env.setdefault("E1BANK_DSN", dsn)
     _register_gold_steps()
@@ -73,20 +77,15 @@ def run(
             load_config(pipeline, env=env),
             dsn=dsn,
             source_dsn=source_dsn,
-            backfill_from=_ts(from_),
-            backfill_to=_ts(to),
+            backfill_from=backfill_from,
+            backfill_to=backfill_to,
             rebuild_layer=rebuild_layer,  # type: ignore[arg-type]
             resume=not no_resume,
         )
-    except (ConfigError, ValueError) as exc:
-        raise typer.BadParameter(str(exc)) from exc
-    except DeCoreError as exc:
-        typer.echo(f"engine run failed: {exc}", err=True)
-        code = exc.return_code
-        raise typer.Exit(int(ReturnCode.FAILURE if code is ReturnCode.SUCCESS else code)) from exc
-    except Exception as exc:
-        typer.echo(f"engine run failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+    except Exception as exc:  # the run (if one was opened) is already closed with code 4
+        raise fail("engine run failed", exc) from exc
+    if result.notice:
+        typer.echo(result.notice, err=True)
     if result.mode == "skipped":
         typer.echo("another run holds the pipeline lock: skipped (return code 2)", err=True)
     else:

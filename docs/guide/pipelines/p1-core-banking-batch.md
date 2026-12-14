@@ -380,7 +380,10 @@ flowchart TD
 
 **Resume.** A run that failed after step 3 is resumed by the next `engine run`: same run id,
 its bronze rows, steps 4 to 8 again, `params.attempts` + 1. `--no-resume` starts a new run
-instead.
+instead. A run whose last attempt ended with code 3 because validation breached
+(`params.breach = "validation"`) is not resumed: its bronze would breach again, so it stays
+closed and the next run extracts the window afresh. A code 3 from gold (`params.breach = "gold"`,
+for example a missing FX rate) still resumes.
 
 **Retries.** Step 3 and steps 4 to 7 are retried on transient errors (connection drops,
 serialization failures) with exponential backoff; counts go to `params.retries`.
@@ -503,12 +506,12 @@ observe transaction:p95:amount_czk = 1700.0 outside [7025.0, 21075.0]
 The `observe` lines are warnings: a distribution check left its band, the run still ends
 with code 0.
 
-**9. Build gold on its own (optional).** With nothing new it returns 2 and shows the
-reconciliation:
+**9. Build gold on its own (optional).** With nothing new it returns 2 (and exits 2) and shows
+the reconciliation:
 
 ```console
 $ engine gold facts -p specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
-run 5 (silver runs 5..4, snapshot through 2021-03-05): return code 2
+run 5 (no silver runs after 4, snapshot through 2021-03-05): return code 2
 010_touched_transactions         _tx_touched                                 0
 ...
 reconcile transaction      silver        11          28,552.50  gold        11          28,552.50  matches
@@ -634,14 +637,14 @@ this sandbox).
 | Symptom | Cause | What to do |
 | --- | --- | --- |
 | `engine run` exits 3, `gold:check` says `no CZK rate in silver.fx_rate_daily for ...` | FX rates missing for days the facts need | Run `engine fx bootstrap` (or the `e1_ecb_rates` DAG) for those days, then `engine run` again: the failed run resumes |
-| Exit 3 with `validate` failed and `R01@<entity>` `breached: true` | More than 1% of an entity's batch quarantined | Look at `quarantine.<entity>` (`rule_id`, `reason`). Fix the source. Then start a new run with `engine run ... --no-resume` (see below) |
-| Every `engine run` after a quarantine breach returns 3 again (`resumed attempt 3`, ...) | Resume re-validates the *same* bronze batch, which still holds the bad row | Use `engine run ... --no-resume`. The new run re-reads the source from the unmoved watermark and gets the corrected row. Then close the stale open quarantine row of the failed run with `engine reprocess -p ... -e <entity> --discard` |
+| Exit 3 with `validate` failed and `R01@<entity>` `breached: true` | More than 1% of an entity's batch quarantined | Look at `quarantine.<entity>` (`rule_id`, `reason`). Fix the source (or the rule). Then `engine run` again: it prints `run N ended with return code 3 because validation breached: not resumed ...` and starts a new run that re-reads the window from the unmoved watermark. Close the old run's open quarantine rows with `engine reprocess -p ... -e <entity> --discard` |
+| The next `engine run` after a breach returns 3 again, as a new run | The source row is still bad: the new run extracted it again | Fix the row at the source (a newer `updated_at`), or change the rule, and run again |
 | `engine reprocess` reports `resolved 0 ... still open 1` after you fixed the source | Reprocess re-checks the quarantined row as it was stored, not the new source row | Expected. The corrected row arrives through the next run; discard the old row |
 | Exit 4, `SchemaDriftError` | A source column was dropped or retyped against `contract.yaml` | Agree the change, update `contract.yaml` and the column mapping, then rerun |
 | `another run holds the pipeline lock: skipped (return code 2)` | Another `engine run`, `engine gold ...` or the gold DAG holds the advisory lock | Wait; nothing was written |
 | `observe ... outside [...]` lines | A volume or distribution observation left its band | Warning only. Common on the tiny fixture bank or after a large replay jump |
 | `engine replay init` fails with `src and replay schemas missing` | Migrations not applied | `engine db upgrade` first |
-| `engine db upgrade` fails with `cannot use a string pattern on a bytes-like object` | The database uses `SQL_ASCII` encoding (an `initdb` without a UTF-8 locale); psycopg then returns bytes | Create the cluster with `-E UTF8` (for example `initdb -E UTF8 --locale=C.UTF-8`) or set `LANG=C.UTF-8` before `initdb` |
+| `engine db upgrade` fails with `DatabaseEncodingError: database '...' uses encoding SQL_ASCII; the warehouse needs UTF8` (exit 4) | The database uses `SQL_ASCII` encoding (an `initdb` without `-E UTF8` under a `C` locale); psycopg would return text as bytes | Recreate the database with `createdb -E UTF8 -T template0 --locale=C.UTF-8 <name>`, or the cluster with `initdb -E UTF8 --locale=C.UTF-8` |
 
 More symptoms are in [troubleshooting](../troubleshooting.md); day-to-day operation
 (quarantine handling, backfills, rollback) is in the [operations manual](../operations-manual.md).

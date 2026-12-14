@@ -5,6 +5,11 @@ and records the results under that run. ``reprocess`` re-checks open quarantine 
 fix (code change, late reference data, replay clock moved on): rows that now pass are marked
 ``resolved`` and appended to the entity's source stage for the silver load; rows that still
 fail stay ``open``, or become ``discarded`` when asked.
+
+Validating a run again replaces its ``open`` quarantine rows and never brings back rows already
+``resolved`` or ``discarded`` (:mod:`de_core.validate.quarantine`). ``reprocess`` supports the
+quarantine tables the engine writes; an API pipeline's table (``de_core.pipeline``) is refused
+with :class:`~de_core.errors.CommandUsageError` before any run is opened.
 """
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ import psycopg
 from psycopg import sql
 
 from de_core.config import LoadedConfig, ResolvedEntity, apply
-from de_core.errors import ConfigError, ReturnCode
+from de_core.errors import CommandUsageError, ConfigError, ReturnCode, run_status
 from de_core.validate import sql as q
 from de_core.validate.engine import (
     ValidationResult,
@@ -30,7 +35,7 @@ from de_core.validate.engine import (
     validate_stage,
 )
 from de_core.validate.models import QualityProfile, load_profile
-from de_core.validate.quarantine import payload_columns
+from de_core.validate.quarantine import clear_open, is_engine_layout, payload_columns
 from de_core.validate.registry import RegisteredRule, apply_profile, load_rules
 
 _SEVERITY = {
@@ -69,6 +74,7 @@ class ReprocessResult:
     resolved: int = 0
     discarded: int = 0
     still_open: int = 0
+    return_code: ReturnCode = ReturnCode.NO_NEW_DATA
 
 
 def profile_path(loaded: LoadedConfig) -> Path | None:
@@ -106,8 +112,13 @@ def _selected(loaded: LoadedConfig, names: Sequence[str] | None) -> list[Resolve
 
 
 def latest_run(conn: psycopg.Connection[Any], pipeline_id: str) -> int:
+    """The newest run that landed bronze and didn't fail (``succeeded``, or ``skipped`` when it
+    found no new rows)."""
     row = conn.execute(
-        "SELECT max(run_id) FROM ctl.run WHERE pipeline_id = %s AND status = 'succeeded'",
+        "SELECT max(r.run_id) FROM ctl.run r WHERE r.pipeline_id = %s"
+        " AND r.status IN ('succeeded', 'skipped')"
+        " AND EXISTS (SELECT 1 FROM ctl.step_log l WHERE l.run_id = r.run_id"
+        " AND l.step = 'extract_bronze')",
         (pipeline_id,),
     ).fetchone()
     if row is None or row[0] is None:
@@ -131,9 +142,12 @@ def run_validation(
         selected = _selected(loaded, entities)
         out = ValidationRunResult(rid)
         stage_of = {e.name: source_stage_name(e.name) for e in selected}
-        # stage every entity first so reference rules can see same-run parents
+        # stage every entity first so reference rules can see same-run parents; a repeat
+        # validation replaces the run's open quarantine rows instead of adding to them
         with conn.transaction():
             for ent in selected:
+                if ent.quarantine_table is not None:
+                    clear_open(conn, ent.quarantine_table, rid)
                 build_source_stage(conn, ent, rid)
         for ent in selected:
             rules = load_rules(conn, pid, ent.name, layer="source")
@@ -162,11 +176,10 @@ def _open_run(conn: psycopg.Connection[Any], loaded: LoadedConfig, params: dict[
 
 
 def _close_run(conn: psycopg.Connection[Any], run_id: int, code: ReturnCode, rows: int) -> None:
-    status = "failed" if code is ReturnCode.FAILURE else "succeeded"
     conn.execute(
         "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s, rows_read = %s,"
         " rows_written = %s WHERE run_id = %s",
-        (status, int(code), rows, rows, run_id),
+        (run_status(code), int(code), rows, rows, run_id),
     )
 
 
@@ -185,6 +198,14 @@ def reprocess(
         raise ConfigError(f"entity {entity!r} has no quarantine table")
     qt = ent.quarantine_table
     with psycopg.connect(dsn, autocommit=True, application_name="de_core.reprocess") as conn:
+        if _exists(conn, qt) and not is_engine_layout(conn, qt):
+            raise CommandUsageError(
+                f"{qt} is an API/file pipeline quarantine table (no quarantine_id or"
+                " failed_rules): engine reprocess only re-checks quarantine written by engine"
+                " run, validate and silver. For this pipeline, fix the rule in pipeline.yaml or"
+                " the source and rerun the interval with `engine pipeline entity <pipeline.yaml>"
+                f" {entity} --start ... --end ...`."
+            )
         register(conn, loaded, profile)
         run_id = _open_run(conn, loaded, {"mode": "reprocess", "entity": entity, "rule": rule})
         result = ReprocessResult(run_id, entity)
@@ -195,6 +216,7 @@ def reprocess(
             _close_run(conn, run_id, ReturnCode.FAILURE, 0)
             raise
         code = ReturnCode.SUCCESS if result.checked else ReturnCode.NO_NEW_DATA
+        result.return_code = code
         _close_run(conn, run_id, code, result.checked)
         conn.execute(
             "INSERT INTO ctl.step_log (run_id, step_no, step, entity, status, return_code, rows,"

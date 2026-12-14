@@ -883,7 +883,8 @@ callables read `E1BANK_DSN` and the API URLs in their pipeline specs; Airflow co
 | Variable | Default | Meaning |
 |---|---|---|
 | `E1BANK_DSN` | none | Warehouse database for every command (see above) |
-| `E1_TEST_DSN` | none | Test database server; otherwise tests start a temporary Postgres 16 cluster with `initdb` (as root they run it as the `postgres` OS user) |
+| `E1_TEST_DSN` | none | Test database server (must be UTF8); otherwise tests start a temporary Postgres 16 cluster with `initdb -E UTF8 --no-locale` (as root they run it as the `postgres` OS user) |
+| `DE_DEBUG` | `0` | `1` makes the `engine` and `de-inspect` CLIs print the full traceback of an unexpected error instead of one line |
 | `BERKA_DATA_DIR` | none | Folder with the full Berka `.asc` files for slow tests (`pytest --run-slow`) |
 | `UPDATE_SNAPSHOTS` | none | `1` rewrites the SQL snapshot files in `tests/de_core/sqlgen` |
 | `E1_SPARK_DELTA` | `1` | `0` skips the Delta Lake tests in `tests/e1/p3` |

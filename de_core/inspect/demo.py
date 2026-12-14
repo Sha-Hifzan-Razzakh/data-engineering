@@ -463,7 +463,7 @@ def demo_command(
         s = build_demo(dsn, repo_root=repo_root, p2=p2)
     except DemoError as exc:
         typer.echo(f"error: {exc}", err=True)
-        raise typer.Exit(1) from exc
+        raise typer.Exit(4) from exc
     typer.echo(f"P1 runs {s.p1_runs}; failed {s.failed_run}; resumed {s.resumed_run};")
     typer.echo(f"skipped {s.skipped_run}; quarantine {s.quarantine_run};")
     typer.echo(f"backfill {s.backfill_run}; rebuild {s.rebuild_run}")

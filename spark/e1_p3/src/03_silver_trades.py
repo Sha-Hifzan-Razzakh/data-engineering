@@ -74,7 +74,7 @@ def start_run(spark: Any, catalog: str, args: argparse.Namespace) -> None:
 
 
 def finish_run(spark: Any, catalog: str, run_id: int, code: int, totals: dict[str, int]) -> None:
-    status = "succeeded" if code <= silver.ReturnCode.NO_NEW_DATA else "failed"
+    status = {0: "succeeded", 1: "succeeded", 2: "skipped"}.get(int(code), "failed")
     spark.sql(
         f"""
         UPDATE {catalog}.ctl.p3_run SET

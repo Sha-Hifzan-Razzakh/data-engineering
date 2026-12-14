@@ -25,7 +25,7 @@ import psycopg
 from psycopg import sql
 
 from de_core.config import LoadedConfig, ResolvedEntity
-from de_core.errors import ConfigError, ReturnCode, SourceError
+from de_core.errors import ConfigError, ReturnCode, SourceError, run_status
 from de_core.sqlgen import build_soft_delete, qualified
 
 log = logging.getLogger(__name__)
@@ -169,12 +169,19 @@ def reconcile_keys(
             )
             raise
         changed = sum(r.deleted + r.revived for r in results)
+        code = keys_return_code(results)
         tgt.execute(
-            "UPDATE ctl.run SET ended_at = now(), status = 'succeeded', return_code = %s,"
+            "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s,"
             " rows_written = %s WHERE run_id = %s",
-            (int(ReturnCode.SUCCESS if changed else ReturnCode.NO_NEW_DATA), changed, run_id),
+            (run_status(code), int(code), changed, run_id),
         )
     return run_id, results
+
+
+def keys_return_code(results: Sequence[KeyReconcileResult]) -> ReturnCode:
+    """0 when a silver row was flagged deleted or revived, else 2 (nothing changed)."""
+    changed = sum(r.deleted + r.revived for r in results)
+    return ReturnCode.SUCCESS if changed else ReturnCode.NO_NEW_DATA
 
 
 def _reconcile_entity(

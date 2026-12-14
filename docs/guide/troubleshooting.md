@@ -10,7 +10,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 ## Contents
 
 1. [First moves for any failure](#first-moves-for-any-failure)
-2. [Exit codes that mislead](#exit-codes-that-mislead)
+2. [Exit codes](#exit-codes)
 3. [Setup and the database](#setup-and-the-database)
 4. [Configuration](#configuration)
 5. [Runs and the engine](#runs-and-the-engine)
@@ -42,10 +42,22 @@ for the tables named here, the [control schema reference](control-schema-referen
 
 ---
 
-## Exit codes that mislead
+## Exit codes
+
+Every `engine` command that produces a return code exits with it (0-4). A **usage error** (bad
+option, missing file, no DSN, `Invalid value: …`) exits **64**, never 2, so exit 2 always means
+"nothing new / skipped". A configuration error or any other unexpected error prints one line and
+exits 4; set `DE_DEBUG=1` to see the traceback. `ctl.run.status` follows the code for every
+writer: 0 and 1 `succeeded`, 2 `skipped`, 3 and 4 `failed`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| Exit 64 | A usage error: read the `Usage:` line and the `Error` box on stderr | Fix the command line |
+| `error: OperationalError: connection failed: … (set DE_DEBUG=1 for the traceback)`, exit 4 | An error the command does not turn into a return code (refused connection, SQL error). A run that was open is closed with code 4 | Read the message; `DE_DEBUG=1 engine …` for the full traceback |
+| `configuration error: …` or `<command> failed: …`, exit 4 | A `ConfigError` (invalid `pipeline.yaml`, unknown entity, a missing prerequisite). Inside `engine run` it is also recorded as code 4 | Fix the configuration |
+| `engine validate` / `engine silver` exit 1 | Some rows were quarantined, under the threshold | Review the quarantine; nothing blocks |
+
+---|---|---|
 | A script treats `engine …` exit 2 as "no new data", but nothing ran | Typer exits 2 for every usage error: a bad option, a missing file (`Invalid value for 'pipeline': file '…' does not exist.`), no DSN (`Invalid value: pass --target-dsn or set E1BANK_DSN`) | Read stderr; a usage error starts with `Usage:` and an `Error` box. Check `ctl.run` for a real skipped run |
 | `engine run` exits 2 but `ctl.run` says `failed`, code 4 | A `ConfigError` raised inside the run (for example `run_extract reads postgres sources, not 'http_json'`, `code_map.yaml lacks domains …`) is recorded as code 4 and then reported by the CLI as `Invalid value: …` with exit 2 | Trust `ctl.run.return_code`. Fix the configuration |
 | `engine pipeline entity`, `engine match run`, `engine config apply` or `engine reprocess` exit 1 with a traceback | An exception the command does not catch (refused connection, SQL error). Exit 1 is not "success with quarantine" here | Read the last line of the traceback |
@@ -61,7 +73,8 @@ for the tables named here, the [control schema reference](control-schema-referen
 | `RuntimeError: Set E1BANK_DSN or pass a DSN to de_core.state.migrate` | Alembic run directly without a DSN | Use `engine db upgrade --dsn …` |
 | `UndefinedTable: relation "ctl.pipeline" does not exist` | Migrations not applied | `engine db upgrade` |
 | `Invalid value: src and replay schemas missing: run \`engine db upgrade\` first` | Same, for the replay | `engine db upgrade` |
-| `engine db upgrade` fails with `TypeError: cannot use a string pattern on a bytes-like object` | The database encoding is `SQL_ASCII` (a cluster made by `initdb` under the C locale). psycopg returns bytes and SQLAlchemy cannot read the server version | Create the database as UTF-8: `CREATE DATABASE e1bank ENCODING 'UTF8' TEMPLATE template0 LOCALE 'C.UTF-8';` (the compose and CI Postgres images are UTF-8 already) |
+| `engine db upgrade` fails with `DatabaseEncodingError: database 'e1bank' uses encoding SQL_ASCII; the warehouse needs UTF8 …` (exit 4) | The database encoding is `SQL_ASCII` (a cluster made by `initdb` under the C locale without `-E UTF8`); psycopg would return text as bytes | Create the database as UTF-8: `CREATE DATABASE e1bank ENCODING 'UTF8' TEMPLATE template0 LOCALE 'C.UTF-8';` (the compose and CI Postgres images are UTF-8 already) |
+| `engine db upgrade` prints `INFO  [alembic.runtime.migration] …` lines | It logs each revision it applies (to stderr) | Expected; nothing more is printed when the database is already at the head |
 | `connection failed: … Connection refused` | Postgres not running or wrong port | `make up` (compose Postgres), or fix the DSN |
 | `ValueError: expected a postgresql:// DSN` | DSN in another form (key=value) | Use the URL form `postgresql://user:pass@host:port/db` |
 | `bronze table bronze.berka__trans is append-only (UPDATE refused)` | Someone tried to change bronze. The trigger refuses UPDATE, DELETE and TRUNCATE for everyone | Never edit bronze. To redo silver or gold, use `engine run … --rebuild-layer silver` |
@@ -96,8 +109,9 @@ for the tables named here, the [control schema reference](control-schema-referen
 |---|---|---|
 | `another run holds the pipeline lock: skipped (return code 2)` | Another `engine run` (or P1 gold build) of the pipeline is going | Wait. If no run should be going, find the holder: `SELECT pid, application_name, query_start FROM pg_stat_activity WHERE application_name LIKE 'de_core.%'`; `SELECT pg_terminate_backend(<pid>)` for a hung one |
 | A run stays `running` forever in `ctl.run` | The process was killed (`kill -9`, container stop) before it could close the run. The lock was released when its session ended | Close it by hand: `UPDATE ctl.run SET status = 'failed', return_code = 4, ended_at = now() WHERE run_id = <id>;`. If it had landed bronze and is the latest engine run, the next `engine run` resumes it |
-| `run N (incremental, resumed attempt 2)` when you expected a new run | The last engine run failed after bronze landed, so it is resumed | Expected. `--no-resume` to start fresh |
-| A resumed run fails the same way every time | It re-processes the same bronze rows | See [return code 3](#return-code-3); use `--no-resume` after fixing the source |
+| `run N (incremental, resumed attempt 2)` when you expected a new run | The last engine run failed after bronze landed (code 4, or code 3 from gold), so it is resumed | Expected. `--no-resume` to start fresh |
+| `run N ended with return code 3 because validation breached: not resumed …` | The last run breached in validation; resuming would re-validate the same bad bronze rows | Expected: a new run starts and re-reads the window. If the source row is still bad it returns 3 again; see [return code 3](#return-code-3) |
+| A resumed run fails the same way every time | It re-processes the same bronze rows (code 4, or code 3 from gold) | Fix the cause (rates, code, source), or `--no-resume` |
 | `Invalid value: a run is either a rebuild or a backfill, not both` | `--from`/`--to` with `--rebuild-layer` | Run them separately |
 | `Invalid value: --rebuild-layer is gold or silver` | Another value | `gold` or `silver` |
 | `Invalid value: not an ISO timestamp: …` | `--from` / `--to` format | e.g. `2026-12-01T00:00:00+00:00` |
@@ -108,7 +122,6 @@ for the tables named here, the [control schema reference](control-schema-referen
 | `pipeline 'x' has no succeeded bronze run` (`engine silver`) | No run has landed bronze yet | `engine run` (or `engine extract`) first, or pass `--run-id` |
 | `pipeline 'x' has no succeeded run to validate` (`engine validate`) | Same, for validation | Pass `--run-id` |
 | `--from-stage but stages are missing: stage.…__src` | `engine silver --from-stage` with no stage table for an entity | Limit to the entity you reprocessed: `-e <entity>` |
-| `ctl.run.rows_quarantined` is higher than the rows in quarantine | Each validation of a run adds its count, including resumes and repeated `engine validate`; the quarantine table itself is cleared on resume | Count the quarantine table instead: `SELECT count(*) FROM quarantine.<entity> WHERE run_id = <id>` |
 
 ---
 
@@ -116,7 +129,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `validate` failed with `"quarantine_share": 0.18…, "threshold": 0.01`; `gold` skipped: `silver breached its quality threshold: gold not written` | More than 1% of the batch was quarantined. On small days one bad row is enough | Look at the rows. Fix the source and run `engine run --no-resume`, or change the rule/threshold and run `engine run` |
+| `validate` failed with `"quarantine_share": 0.18…, "threshold": 0.01`; `gold` skipped: `silver breached its quality threshold: gold not written` | More than 1% of the batch was quarantined. On small days one bad row is enough | Look at the rows. Fix the source or change the rule/threshold, then `engine run`: a validation breach is not resumed, so a new run re-reads the window |
 | `rule:…R01@<entity>` row with `"breached": true` | The profile's statistical `quarantine_share` rule (R01) broke | As above |
 | A `fail` rule counted rows (`rule … : N rows of … fail (fail)`) | `action: fail` rules keep the rows but close the gate | Fix the data or the rule |
 | `gold:check` failed: `no CZK rate in silver.fx_rate_daily for 2021-01-01, …` | ECB rates not loaded for those days | `engine fx bootstrap -p <P1 pipeline.yaml> --start … --end …` (or `--csv` offline), then `engine run` (resumes) |
@@ -129,10 +142,10 @@ for the tables named here, the [control schema reference](control-schema-referen
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The same rows appear several times in `quarantine.<entity>` | `engine validate --run-id N` was run more than once: each call appends the run's failing rows again (and re-quarantines rows you had discarded) | Don't repeat `engine validate` on one run. Clean up: `DELETE FROM quarantine.<entity> q USING quarantine.<entity> d WHERE q.run_id = d.run_id AND q.<key> = d.<key> AND q.quarantine_id > d.quarantine_id AND q.status = 'open';` |
+| The same rows appear several times in `quarantine.<entity>` (data written before this was fixed) | Older versions appended a run's failing rows again on every `engine validate --run-id N`. Re-validating now replaces the run's `open` rows and never re-inserts `discarded` or `resolved` ones | Clean up old duplicates: `DELETE FROM quarantine.<entity> q USING quarantine.<entity> d WHERE q.run_id = d.run_id AND q.<key> = d.<key> AND q.quarantine_id > d.quarantine_id AND q.status = 'open';` |
 | `engine reprocess` prints `checked 0` | No `open` rows (for that rule), or the table doesn't exist yet | Check `SELECT status, count(*) FROM quarantine.<entity> GROUP BY 1` |
 | `entity 'x' has no quarantine table` | The entity has no silver table, so no quarantine table | Reprocess only entities with silver |
-| `engine reprocess` on CFPB, FDIC or DLD fails: `UndefinedColumn: column "quarantine_id" does not exist` (exit 1, run recorded as code 4) | API pipeline quarantine tables have no `quarantine_id`; reprocess supports engine-layout tables only | Fix the cause and reload the interval with `engine pipeline entity … --start … --end …`; mark old rows by hand (`UPDATE … SET status = 'resolved'`) |
+| `engine reprocess` on CFPB, FDIC or DLD: `error: quarantine.<table> is an API/file pipeline quarantine table …` (exit 64, no run opened) | API pipeline quarantine tables have no `quarantine_id`; reprocess supports engine-layout tables only | Fix the cause and reload the interval with `engine pipeline entity … --start … --end …`; mark old rows by hand (`UPDATE … SET status = 'resolved'`) |
 | Reprocess resolved rows but they are not in silver | Reprocess only re-stages them | `engine silver -p <P> -e <entity> --from-stage --skip-drift-check` |
 | Reprocess keeps rows `open` | They still fail the current rules | Fix the rule, or `--discard` |
 | Quarantine counts per rule add up to fewer than the rules broken | Counts use each row's first rule (`rule_id`); `failed_rules` lists all | Query `unnest(failed_rules)` for every rule |
@@ -216,6 +229,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 | A DLD file is skipped | `ctl.landing_file` already has its SHA-256 as `loaded` | Expected; same content is never loaded twice |
 | `api`/`bronze` reconciliation `matches_source = false` | Rows landed ≠ the total the API reported | Look at `ctl.api_extract` for that run (pages, retries) |
 | `engine pipeline gold` returns 2 | No silver `_run_id` newer than the last gold run | Expected |
+| `pipeline gold failed: pipeline '…' is not registered in ctl.pipeline: run \`engine config apply …\` …` (exit 4) | `engine pipeline gold` before the pipeline was applied or loaded | `engine config apply <pipeline.yaml>` or `engine pipeline entity` first; no run is opened |
 
 ---
 
@@ -250,7 +264,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `{"error": {"code": "DB_UNAVAILABLE", "message": "no database configured: set INSPECT_DSN (or E1_DSN)"}}`; nav shows `API: …` in red | No DSN. The Inspector reads `INSPECT_DSN`, then `E1BANK_DSN` (then the deprecated `E1_DSN`), and none is set where the server runs | `export E1BANK_DSN=…` (or `INSPECT_DSN`), or `de-inspect serve --dsn …` |
+| `{"error": {"code": "DB_UNAVAILABLE", "message": "no database configured: set INSPECT_DSN or E1BANK_DSN"}}`; nav shows `API: …` in red | No DSN. The Inspector reads `INSPECT_DSN`, then `E1BANK_DSN` (then the deprecated `E1_DSN`), and none is set where the server runs | `export E1BANK_DSN=…` (or `INSPECT_DSN`), or `de-inspect serve --dsn …` |
 | `/health` returns `{"status":"ok","db":"error",…}` | Database unreachable | Check the DSN and Postgres |
 | `{"error": {"code": "UNAUTHORIZED", "message": "missing or wrong X-API-Key"}}` | `INSPECT_API_KEY` is set | Type the key in the nav's "API key" box, or send header `X-API-Key` |
 | `http://localhost:8090/` returns 404 | `inspector/dist` not built, so the app is not mounted | `make inspect-app` (or `make inspect`), or use the Docker image |
@@ -281,7 +295,7 @@ for the tables named here, the [control schema reference](control-schema-referen
 |---|---|---|
 | Database tests are skipped: `initdb not found and E1_TEST_DSN not set` | No local Postgres binaries | Install Postgres 16, or `export E1_TEST_DSN=postgresql://postgres:postgres@localhost:5432/postgres` |
 | `running as root without a postgres OS user; set E1_TEST_DSN` | `initdb` refuses root | Run as a normal user or set `E1_TEST_DSN` |
-| Many DB tests fail with `cannot use a string pattern on a bytes-like object` | `E1_TEST_DSN` points at a `SQL_ASCII` server | Use a UTF-8 server (`initdb -E UTF8`) |
+| Many DB tests fail with `DatabaseEncodingError: … uses encoding SQL_ASCII` | `E1_TEST_DSN` points at a `SQL_ASCII` server (the temporary cluster is always created with `-E UTF8 --no-locale`) | Use a UTF-8 server (`initdb -E UTF8`) |
 | Tests marked `slow` are skipped | They need `--run-slow` | `make test-slow` |
 | Tests marked `spark` are skipped | `pyspark` not installed (main CI installs `.[dev,api]` only) | `pip install -e ".[dev,spark]"` with Java 17; the `spark` workflow runs them |
 | CI `contracts` job: `--check` fails | `contracts/e1/*.odcs.yaml` or `spark/e1_p6/sql/governance.sql` are stale | `python -m e1.contracts.generate` and `python -m e1.governance.policy`, commit the output |
