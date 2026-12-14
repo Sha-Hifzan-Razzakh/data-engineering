@@ -263,6 +263,86 @@ def _run_step(
     return FactStep(step=stem, table=table, rows=rows)
 
 
+class FactsCheckError(QualityThresholdError):
+    """A gold check failed (missing rate or no reconciliation); ``result`` holds what ran."""
+
+    def __init__(self, message: str, result: FactsResult) -> None:
+        super().__init__(message)
+        self.result = result
+
+
+def refresh_facts(
+    conn: psycopg.Connection[Any],
+    run_id: int,
+    *,
+    as_of: date | None = None,
+    start_no: int = 1,
+    entity_suffix: str = "",
+) -> FactsResult:
+    """Bring the facts up to date with silver inside the caller's transaction.
+
+    Opens no ``ctl.run``: ``build_facts`` wraps it in its own run, and the engine calls it under
+    the engine's run (``start_no`` after the engine's steps). A failed check raises
+    :class:`FactsCheckError` before ``gold.facts_state`` moves, so the caller's rollback leaves
+    gold as it was. ``entity_suffix`` keeps the gold reconciliation rows apart from silver's
+    rows of the same entity when both share one run.
+    """
+    ensure_gold_facts(conn)
+    since = _state(conn)
+    clock = _clock(conn, as_of)
+    high = _silver_high_water(conn)
+    result = FactsResult(run_id=run_id, clock=clock, since=since, silver_run_id=high)
+    params = {"run_id": run_id, "since": since, "clock": clock}
+    _ensure_dates(conn, run_id, clock)
+    for n, (stem, table) in enumerate(_STEPS, start=start_no):
+        step = _run_step(conn, stem, table, params)
+        result.steps.append(step)
+        _log_step(conn, run_id, n, f"gold:{stem}", table, step.rows, f"rows {step.rows}")
+        if stem == _CHECK_AFTER:
+            gaps = missing_rates(conn, clock)
+            if gaps:
+                raise FactsCheckError(
+                    "no CZK rate in silver.fx_rate_daily for "
+                    + ", ".join(d.isoformat() for d in gaps)
+                    + " (run `engine fx bootstrap` first)",
+                    result,
+                )
+    result.reconciliation = [
+        Reconciliation(
+            r.entity + entity_suffix, r.silver_rows, r.silver_total, r.gold_rows, r.gold_total
+        )
+        for r in reconcile(conn, clock)
+    ]
+    bad = [r for r in result.reconciliation if not r.matches]
+    if bad:
+        raise FactsCheckError(
+            "gold does not reconcile with silver: "
+            + "; ".join(
+                f"{r.entity} silver {r.silver_rows}/{r.silver_total}"
+                f" gold {r.gold_rows}/{r.gold_total}"
+                for r in bad
+            ),
+            result,
+        )
+    _write_reconciliation(conn, run_id, result.reconciliation)
+    conn.execute(
+        "INSERT INTO gold.facts_state (target, silver_run_id, snapshot_through,"
+        " last_gold_run_id, updated_at) VALUES (%s, %s, %s, %s, now())"
+        " ON CONFLICT (target) DO UPDATE SET silver_run_id = EXCLUDED.silver_run_id,"
+        " snapshot_through = EXCLUDED.snapshot_through,"
+        " last_gold_run_id = EXCLUDED.last_gold_run_id, updated_at = now()",
+        (STATE_TARGET, max(high, since), clock, run_id),
+    )
+    result.return_code = ReturnCode.SUCCESS if result.changed else ReturnCode.NO_NEW_DATA
+    return result
+
+
+def analyze_facts(conn: psycopg.Connection[Any]) -> None:
+    """ANALYZE the fact tables (outside any transaction block is not required, but cheap)."""
+    for table in FACT_TABLES:
+        conn.execute(sql.SQL("ANALYZE {}").format(sql.SQL(table)))
+
+
 def build_facts(loaded: LoadedConfig, *, dsn: str, as_of: date | None = None) -> FactsResult:
     """Bring the P1 facts up to date with silver in one transaction and one ``ctl.run``."""
     with psycopg.connect(dsn) as conn:
@@ -271,52 +351,14 @@ def build_facts(loaded: LoadedConfig, *, dsn: str, as_of: date | None = None) ->
             ensure_gold_facts(conn)
             since = _state(conn)
             clock = _clock(conn, as_of)
-            high = _silver_high_water(conn)
             run_id = _open_run(conn, loaded, {"step": "gold_facts", "since": since, "clock": clock})
-        result = FactsResult(run_id=run_id, clock=clock, since=since, silver_run_id=high)
-        params = {"run_id": run_id, "since": since, "clock": clock}
         try:
             with conn.transaction():
-                _ensure_dates(conn, run_id, clock)
-                for n, (stem, table) in enumerate(_STEPS, start=1):
-                    step = _run_step(conn, stem, table, params)
-                    result.steps.append(step)
-                    _log_step(
-                        conn, run_id, n, f"gold:{stem}", table, step.rows, f"rows {step.rows}"
-                    )
-                    if stem == _CHECK_AFTER:
-                        gaps = missing_rates(conn, clock)
-                        if gaps:
-                            raise QualityThresholdError(
-                                "no CZK rate in silver.fx_rate_daily for "
-                                + ", ".join(d.isoformat() for d in gaps)
-                                + " (run `engine fx bootstrap` first)"
-                            )
-                result.reconciliation = reconcile(conn, clock)
-                bad = [r for r in result.reconciliation if not r.matches]
-                if bad:
-                    raise QualityThresholdError(
-                        "gold does not reconcile with silver: "
-                        + "; ".join(
-                            f"{r.entity} silver {r.silver_rows}/{r.silver_total}"
-                            f" gold {r.gold_rows}/{r.gold_total}"
-                            for r in bad
-                        )
-                    )
-                _write_reconciliation(conn, run_id, result.reconciliation)
-                conn.execute(
-                    "INSERT INTO gold.facts_state (target, silver_run_id, snapshot_through,"
-                    " last_gold_run_id, updated_at) VALUES (%s, %s, %s, %s, now())"
-                    " ON CONFLICT (target) DO UPDATE SET silver_run_id = EXCLUDED.silver_run_id,"
-                    " snapshot_through = EXCLUDED.snapshot_through,"
-                    " last_gold_run_id = EXCLUDED.last_gold_run_id, updated_at = now()",
-                    (STATE_TARGET, max(high, since), clock, run_id),
-                )
-                code = ReturnCode.SUCCESS if result.changed else ReturnCode.NO_NEW_DATA
-                result.return_code = code
-                _close_run(conn, run_id, code, result.changed)
-        except QualityThresholdError as exc:
+                result = refresh_facts(conn, run_id, as_of=clock)
+                _close_run(conn, run_id, result.return_code, result.changed)
+        except FactsCheckError as exc:
             log.error("gold facts stopped: %s", exc)
+            result = exc.result
             result.return_code = ReturnCode.QUALITY_THRESHOLD_BREACHED
             with conn.transaction():
                 if result.reconciliation:
@@ -338,8 +380,7 @@ def build_facts(loaded: LoadedConfig, *, dsn: str, as_of: date | None = None) ->
                 _close_run(conn, run_id, ReturnCode.FAILURE, 0)
             raise
         conn.autocommit = True
-        for table in FACT_TABLES:
-            conn.execute(sql.SQL("ANALYZE {}").format(sql.SQL(table)))
+        analyze_facts(conn)
     for s in result.steps:
         log.info("gold facts %s: %s rows", s.step, s.rows)
     return result
