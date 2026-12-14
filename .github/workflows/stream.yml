@@ -1,0 +1,62 @@
+name: stream
+
+on:
+  pull_request:
+    paths:
+      - "streaming/**"
+      - "docker-compose.stream.yml"
+      - "docker-compose.yml"
+      - "tests/streaming/**"
+      - ".github/workflows/stream.yml"
+  push:
+    branches: [main, "epic/**"]
+    paths:
+      - "streaming/**"
+      - "docker-compose.stream.yml"
+      - ".github/workflows/stream.yml"
+
+permissions:
+  contents: read
+
+env:
+  COMPOSE: docker compose -f docker-compose.yml -f docker-compose.stream.yml
+  E1BANK_DSN: postgresql://e1bank:e1bank@localhost:5432/e1bank
+  KAFKA_BOOTSTRAP: localhost:9092
+  SCHEMA_REGISTRY_URL: http://localhost:8081
+  CONNECT_URL: http://localhost:8083
+  RABBITMQ_URL: http://localhost:15672
+
+jobs:
+  platform-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[stream,dev]"
+      - name: Type-check streaming helpers
+        # confluent-kafka re-exports admin types implicitly, so allow that one strict check.
+        run: mypy --strict --implicit-reexport streaming
+      - name: Build Kafka Connect image with Debezium
+        run: $COMPOSE build connect
+      - name: Start platform
+        run: $COMPOSE up -d --wait --wait-timeout 360
+      - name: Create topics (twice, to prove idempotency)
+        run: |
+          python -m streaming.create_topics
+          python -m streaming.create_topics
+      - name: Apply RabbitMQ definitions
+        run: python -m streaming.rabbit_setup
+      - name: Smoke test
+        run: python -m streaming.smoke
+      - name: Replication slot guard (no slots yet is healthy)
+        run: python -m streaming.slot_guard
+      - name: Logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200
+      - name: Stop platform
+        if: always()
+        run: $COMPOSE down -v
