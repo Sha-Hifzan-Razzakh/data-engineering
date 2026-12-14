@@ -18,7 +18,8 @@ The `apply_governance` task runs after the load and applies `sql/governance.sql`
 
 - `gov` schema tables: `hash_salt`, `region_group_map` (seeded with the 8 Berka regions →
   `analysts_<region>` groups from Terraform), `access_review`, `pii_scan_result`,
-  `contract_test_result`, `backup_log`, `restore_drill`, `retention_run`, `drift_check`, `cost_daily`.
+  `contract_test_result`, `cost_daily`. The recovery log tables (`backup_log`, `restore_drill`,
+  `retention_run`, `drift_check`) are defined once, in `e1/recovery/gov_tables.py` (below).
 - Mask functions (`mask_birth_date`, `mask_string_null`, `mask_id_bigint`, `mask_id_string`,
   `mask_name_initials`, `mask_contact`) and row filters (`region_filter`, `district_filter`,
   `account_filter`); every function lets `data_engineers` see stored values.
@@ -31,3 +32,16 @@ Salt modes (`var.salt_mode`): `table` reads `gov.hash_salt` inside the mask (con
 lets a mask read a table its caller can't); `constant` injects the Key Vault salt at apply time
 (`E1_KEY_VAULT_URL`, secret `e1-hash-salt`; `E1_HASH_SALT` locally). Rotate with
 `e1.governance.salt.rotation_plan`. Quarterly access reviews use `e1.governance.access_review`.
+
+## Recovery jobs (PR-39)
+
+| Job | Schedule (Asia/Dubai) | What it does |
+| --- | --- | --- |
+| `e1_p6_backup_nightly` | 02:00 daily | `DEEP CLONE` every gold table into `<catalog>.backup.gold__<table>__<yyyymmdd>`, log `gov.backup_log`, drop clones older than 7 days |
+| `e1_p6_retention_weekly` | 03:00 Sunday | Purge by retention class (R1 30 days, R2 3 years, R3 never), then `VACUUM ... RETAIN 168 HOURS`; dry run unless `retention_mode=--execute` |
+| `e1_p6_restore_drill_monthly` | 04:00 on the 1st | Restore `gold.fact_transaction` and `gold.dim_account` from the newest clone into `<catalog>.drill`, check rows and checksum, measure RPO (24 h) and RTO (4 h), log `gov.restore_drill`, fail if any check fails |
+
+The log tables are generated from `e1/recovery/gov_tables.py` into `sql/recovery.sql`
+(`python -m e1.recovery.gov_tables --check` runs in the tests). Each job creates them if missing.
+Run a job by hand: `databricks bundle run e1_p6_restore_drill_monthly -t dev`.
+Retention for production: `databricks bundle deploy -t prod --var retention_mode=--execute`.

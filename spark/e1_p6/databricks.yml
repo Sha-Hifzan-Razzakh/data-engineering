@@ -17,6 +17,9 @@ variables:
       How id masks get their salt: table (gov.hash_salt, needs definer rights) or
       constant (from Key Vault, injected at apply time)
     default: table
+  retention_mode:
+    description: --dry-run (count only) or --execute (delete and VACUUM)
+    default: --dry-run
   source_root:
     description: >-
       Folder written by e1.catalog.export, for example
@@ -56,6 +59,76 @@ resources:
               - ${workspace.file_path}/sql/governance.sql
               - --salt-mode
               - ${var.salt_mode}
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies:
+              - ../../dist/*.whl
+
+    # PR-39: recovery jobs. Times are Asia/Dubai.
+    e1_p6_backup_nightly:
+      name: e1_p6_backup_nightly_${bundle.target}
+      max_concurrent_runs: 1
+      timeout_seconds: 7200
+      schedule:
+        quartz_cron_expression: "0 0 2 * * ?"
+        timezone_id: Asia/Dubai
+      tags: {epic: e1, project: p6, purpose: backup}
+      tasks:
+        - task_key: deep_clone_gold
+          environment_key: default
+          spark_python_task:
+            python_file: ./src/backup.py
+            parameters: [--catalog, "${var.catalog}", --keep-days, "7"]
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies:
+              - ../../dist/*.whl
+
+    e1_p6_retention_weekly:
+      name: e1_p6_retention_weekly_${bundle.target}
+      max_concurrent_runs: 1
+      timeout_seconds: 7200
+      schedule:
+        quartz_cron_expression: "0 0 3 ? * SUN"
+        timezone_id: Asia/Dubai
+      tags: {epic: e1, project: p6, purpose: retention}
+      tasks:
+        - task_key: purge_by_class
+          environment_key: default
+          spark_python_task:
+            python_file: ./src/retention.py
+            parameters: [--catalog, "${var.catalog}", "${var.retention_mode}"]
+      environments:
+        - environment_key: default
+          spec:
+            client: "2"
+            dependencies:
+              - ../../dist/*.whl
+
+    e1_p6_restore_drill_monthly:
+      name: e1_p6_restore_drill_monthly_${bundle.target}
+      max_concurrent_runs: 1
+      timeout_seconds: 14400 # the RTO target: a drill that runs longer has failed
+      schedule:
+        quartz_cron_expression: "0 0 4 1 * ?"
+        timezone_id: Asia/Dubai
+      tags: {epic: e1, project: p6, purpose: restore-drill}
+      tasks:
+        - task_key: restore_and_verify
+          environment_key: default
+          spark_python_task:
+            python_file: ./src/restore_drill.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --table
+              - gold.fact_transaction
+              - --table
+              - gold.dim_account
       environments:
         - environment_key: default
           spec:

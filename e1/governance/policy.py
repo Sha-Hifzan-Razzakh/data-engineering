@@ -248,53 +248,6 @@ GOV_TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ),
         ("run_id", "check_name"),
     ),
-    "backup_log": (
-        (
-            "backup_id BIGINT NOT NULL",
-            "table_full_name STRING NOT NULL",
-            "clone_table STRING NOT NULL",
-            "source_version BIGINT NOT NULL",
-            "rows BIGINT NOT NULL",
-            "bytes BIGINT NOT NULL",
-            "started_at TIMESTAMP NOT NULL",
-            "ended_at TIMESTAMP NOT NULL",
-            "status STRING NOT NULL",
-        ),
-        ("backup_id",),
-    ),
-    "restore_drill": (
-        (
-            "drill_id BIGINT NOT NULL",
-            "started_at TIMESTAMP NOT NULL",
-            "ended_at TIMESTAMP NOT NULL",
-            "duration_minutes INT NOT NULL",
-            "rto_met BOOLEAN NOT NULL",
-            "row_counts_match BOOLEAN NOT NULL",
-            "notes STRING",
-        ),
-        ("drill_id",),
-    ),
-    "retention_run": (
-        (
-            "run_id BIGINT NOT NULL",
-            "table_full_name STRING NOT NULL",
-            "retention_class STRING NOT NULL",
-            "cutoff_date DATE NOT NULL",
-            "rows_deleted BIGINT NOT NULL",
-            "vacuumed BOOLEAN NOT NULL",
-            "ran_at TIMESTAMP NOT NULL",
-        ),
-        ("run_id", "table_full_name"),
-    ),
-    "drift_check": (
-        (
-            "checked_at TIMESTAMP NOT NULL",
-            "resources_to_change INT NOT NULL",
-            "status STRING NOT NULL",
-            "plan_url STRING NOT NULL",
-        ),
-        ("checked_at",),
-    ),
     "cost_daily": (
         (
             "usage_date DATE NOT NULL",

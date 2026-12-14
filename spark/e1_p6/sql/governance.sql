@@ -64,49 +64,6 @@ CREATE TABLE IF NOT EXISTS {{catalog}}.gov.contract_test_result (
   CONSTRAINT contract_test_result_pk PRIMARY KEY (run_id, check_name)
 );
 
-CREATE TABLE IF NOT EXISTS {{catalog}}.gov.backup_log (
-  backup_id BIGINT NOT NULL,
-  table_full_name STRING NOT NULL,
-  clone_table STRING NOT NULL,
-  source_version BIGINT NOT NULL,
-  rows BIGINT NOT NULL,
-  bytes BIGINT NOT NULL,
-  started_at TIMESTAMP NOT NULL,
-  ended_at TIMESTAMP NOT NULL,
-  status STRING NOT NULL,
-  CONSTRAINT backup_log_pk PRIMARY KEY (backup_id)
-);
-
-CREATE TABLE IF NOT EXISTS {{catalog}}.gov.restore_drill (
-  drill_id BIGINT NOT NULL,
-  started_at TIMESTAMP NOT NULL,
-  ended_at TIMESTAMP NOT NULL,
-  duration_minutes INT NOT NULL,
-  rto_met BOOLEAN NOT NULL,
-  row_counts_match BOOLEAN NOT NULL,
-  notes STRING,
-  CONSTRAINT restore_drill_pk PRIMARY KEY (drill_id)
-);
-
-CREATE TABLE IF NOT EXISTS {{catalog}}.gov.retention_run (
-  run_id BIGINT NOT NULL,
-  table_full_name STRING NOT NULL,
-  retention_class STRING NOT NULL,
-  cutoff_date DATE NOT NULL,
-  rows_deleted BIGINT NOT NULL,
-  vacuumed BOOLEAN NOT NULL,
-  ran_at TIMESTAMP NOT NULL,
-  CONSTRAINT retention_run_pk PRIMARY KEY (run_id, table_full_name)
-);
-
-CREATE TABLE IF NOT EXISTS {{catalog}}.gov.drift_check (
-  checked_at TIMESTAMP NOT NULL,
-  resources_to_change INT NOT NULL,
-  status STRING NOT NULL,
-  plan_url STRING NOT NULL,
-  CONSTRAINT drift_check_pk PRIMARY KEY (checked_at)
-);
-
 CREATE TABLE IF NOT EXISTS {{catalog}}.gov.cost_daily (
   usage_date DATE NOT NULL,
   sku_name STRING NOT NULL,
