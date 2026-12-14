@@ -12,6 +12,11 @@ artifacts:
 variables:
   catalog:
     description: Target Unity Catalog catalog
+  salt_mode:
+    description: >-
+      How id masks get their salt: table (gov.hash_salt, needs definer rights) or
+      constant (from Key Vault, injected at apply time)
+    default: table
   retention_mode:
     description: --dry-run (count only) or --execute (delete and VACUUM)
     default: --dry-run
@@ -41,6 +46,19 @@ resources:
               - ${var.source_root}
               - --comments
               - ${workspace.file_path}/sql/catalog_comments.sql
+        - task_key: apply_governance
+          depends_on:
+            - task_key: load_delta_and_comments
+          environment_key: default
+          spark_python_task:
+            python_file: ./src/apply_governance.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --governance-sql
+              - ${workspace.file_path}/sql/governance.sql
+              - --salt-mode
+              - ${var.salt_mode}
       environments:
         - environment_key: default
           spec:
