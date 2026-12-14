@@ -1,6 +1,7 @@
-# Advances the Berka replay one day, then runs the P1 engine to silver for every entity.
+# Replays one Berka day per data interval, then runs the P1 engine (extract, validate, silver,
+# gold, watermark) once. A rerun of an interval doesn't replay a second day (ctl.replay_interval).
 dag_id: e1_berka_daily
-description: Berka replay plus the P1 engine to silver
+description: Berka replay plus the P1 engine
 schedule: "0 1 * * *"
 timezone: Asia/Dubai
 start_date: 2026-09-01
@@ -9,16 +10,14 @@ priority_weight: 10
 tags: [e1, p1, berka]
 tasks:
   - task_id: replay_advance
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: replay_advance, days: 1}
-  - task_id: load_silver
-    group: p1_engine
+    callable: e1.p2.berka.advance_replay
+    params:
+      interval_start: "{{ data_interval_start }}"
+      interval_end: "{{ data_interval_end }}"
+  - task_id: p1_engine
     depends_on: [replay_advance]
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: p1_engine_to_silver}
-    expand:
-      param: entity
-      values: [district, account, client, disposition, standing_order, loan, card, transaction]
+    callable: e1.p2.berka.run_p1_engine
+    params: {}
     short_circuit_on_return_code: [3]
 publishes: [e1/silver/berka]
 on_failure: [log, alert, ctl_run_failed]

@@ -87,7 +87,14 @@ def test_run_writes_names_pairs_and_scores(conn: psycopg.Connection) -> None:
     steps = _rows(
         conn, "SELECT step FROM ctl.step_log WHERE run_id = %s ORDER BY step_no", (result.run_id,)
     )
-    assert [s["step"] for s in steps] == ["standardise", "block", "score"]
+    assert [s["step"] for s in steps] == [
+        "standardise",
+        "block",
+        "score",
+        "decide",
+        "cluster",
+        "review",
+    ]
 
 
 def test_rerun_gives_identical_scores(conn: psycopg.Connection) -> None:

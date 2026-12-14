@@ -1,7 +1,8 @@
 """Source adapters: read records from a source system and land them in bronze.
 
 ``base`` holds the source interface and the factory that picks an adapter by
-``source.type``; ``http_json`` reads paginated REST APIs; ``schema`` fingerprints
+``source.type``; ``postgres`` reads a relational source from one consistent snapshot with keyset
+pagination; ``http_json`` reads paginated REST APIs; ``schema`` fingerprints
 responses and tracks drift; ``landing`` writes raw records to bronze; ``runner`` ties
 them together and writes the extract log and reconciliation rows.
 """
@@ -33,6 +34,13 @@ from de_core.extract.http_json import (
     RateLimiter,
 )
 from de_core.extract.landing import ensure_bronze_table, land_records, record_hash
+from de_core.extract.postgres import (
+    PostgresSource,
+    SourceSnapshot,
+    WatermarkWindow,
+    build_page_query,
+    compute_window,
+)
 from de_core.extract.runner import ExtractResult, extract_to_bronze
 from de_core.extract.schema import DriftReport, SchemaDriftWarning, apply_snapshot, fingerprint
 
@@ -53,17 +61,22 @@ __all__ = [
     "OffsetPaginator",
     "PageNumberPaginator",
     "Paginator",
+    "PostgresSource",
     "RateLimiter",
     "Record",
     "SchemaDriftWarning",
     "SinglePage",
+    "SourceSnapshot",
+    "WatermarkWindow",
     "ZipCsvSource",
     "apply_snapshot",
     "build_auth",
     "build_bulk_source",
     "build_http_source",
+    "build_page_query",
     "build_paginator",
     "canonicalise",
+    "compute_window",
     "create_source",
     "ensure_bronze_table",
     "extract_to_bronze",

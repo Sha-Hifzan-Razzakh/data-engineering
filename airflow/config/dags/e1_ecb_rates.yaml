@@ -1,4 +1,6 @@
-# Pulls ECB USD and CZK reference rates, derives AED through the USD peg, fills holiday gaps.
+# Pulls ECB USD and CZK reference rates for the data interval (one request, retried on 429/5xx),
+# derives AED through the 3.6725 USD peg and fills weekends and ECB holidays (X02).
+# A rate of zero or below (X01) or a missing day returns code 3 and closes the gate.
 dag_id: e1_ecb_rates
 description: ECB reference rates and AED derivation
 schedule: "30 19 * * 1-5"
@@ -9,19 +11,10 @@ pool: ecb_api
 priority_weight: 9
 tags: [e1, p2, ecb, fx]
 tasks:
-  - task_id: pull_rates
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: ecb_pull}
-    expand:
-      param: currency
-      values: [USD, CZK]
-  - task_id: derive_aed
-    depends_on: [pull_rates]
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: derive_aed, usd_peg: 3.6725}
-  - task_id: fill_gaps
-    depends_on: [derive_aed]
-    callable: e1.orchestration.placeholders.placeholder
-    params: {step: carry_forward}
+  - task_id: load_rates
+    callable: e1.p2.ecb.load_rates
+    params:
+      interval_start: "{{ data_interval_start }}"
+      interval_end: "{{ data_interval_end }}"
     short_circuit_on_return_code: [3]
 publishes: [e1/silver/fx_rate_daily]

@@ -72,6 +72,13 @@ class Thresholds(_Model):
         return self
 
 
+class ClusteringConfig(_Model):
+    """Step 5 settings: the giant-cluster guard and review staleness (rules M05, M07)."""
+
+    max_cluster_size: int = Field(default=25, gt=1)
+    review_stale_days: int = Field(default=14, gt=0)
+
+
 class MatchConfig(_Model):
     pipeline: str
     owner: str = "hifzan"
@@ -82,6 +89,7 @@ class MatchConfig(_Model):
     blocking: BlockingConfig = Field(default_factory=BlockingConfig)
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
     thresholds: Thresholds = Field(default_factory=Thresholds)
+    clustering: ClusteringConfig = Field(default_factory=ClusteringConfig)
 
     def source(self, name: str) -> SourceConfig | None:
         return next((s for s in self.sources if s.name == name), None)

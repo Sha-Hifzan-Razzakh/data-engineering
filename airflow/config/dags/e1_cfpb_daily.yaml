@@ -1,5 +1,5 @@
 # Re-pulls the last 30 days of CFPB complaints (late company responses), MERGE on complaint_id.
-# The full-CSV first load runs once with `engine run entity ... complaint --mode bulk`.
+# The full-CSV first load runs once with `engine pipeline entity ... complaint --mode bulk`.
 dag_id: e1_cfpb_daily
 description: CFPB complaints, rolling 30-day window
 schedule: "0 6 * * *"
