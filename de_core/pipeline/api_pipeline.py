@@ -44,6 +44,7 @@ from de_core.pipeline.sqlfiles import find_repo_root, resolve_path, run_sql_file
 from de_core.pipeline.tables import ensure_pipeline_tables
 from de_core.pipeline.transforms import column_expression
 from de_core.sqlgen.builders import build_merge, build_row_hash, qualified, staging_table
+from de_core.state.locks import lock_tables
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +280,9 @@ def load_silver(
     quarantine_rules, warn_rules = row_rules(entity, interval)
 
     with conn.transaction():
+        # Parallel backfill intervals share the stage table and the silver table: hold the
+        # silver table's MERGE lock until this transaction ends (de_core.state.locks).
+        lock_tables(conn, [e.silver])
         conn.execute(
             sql.SQL(
                 "CREATE TEMP TABLE _e1_typed ON COMMIT DROP AS\nSELECT\n  {exprs},\n"
@@ -549,6 +553,7 @@ def build_gold(
             return run_id, ReturnCode.NO_NEW_DATA
         written = 0
         with conn.transaction():
+            lock_tables(conn, [g.table for g in cfg.gold if g.build])
             for step_no, gold in enumerate((g for g in cfg.gold if g.build), start=1):
                 assert gold.build is not None
                 started = datetime.now(UTC)
