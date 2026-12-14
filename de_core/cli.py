@@ -2,7 +2,7 @@
 
 ``engine run`` (P1 run lifecycle), ``db``, ``config``, ``tables``, ``pipeline`` (API pipelines:
 ``pipeline entity`` and ``pipeline gold``), ``extract``, ``validate``, ``reprocess``, ``silver``,
-``reconcile-keys``, ``drift-check``, ``replay``, ``fx`` and ``gold``.
+``reconcile-keys``, ``drift-check``, ``replay``, ``fx``, ``gold`` and ``match``.
 """
 
 import typer
@@ -44,6 +44,13 @@ except ImportError:  # pragma: no cover
 else:
     app.add_typer(fx_app, name="fx")
     app.add_typer(gold_app, name="gold")
+
+try:  # epic commands are optional: de_core works without e1 or its match extra installed
+    from e1.p5.cli import app as match_app
+except ImportError:  # pragma: no cover - depends on installed extras
+    pass
+else:
+    app.add_typer(match_app, name="match")
 
 
 @app.callback()
