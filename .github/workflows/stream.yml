@@ -104,3 +104,50 @@ jobs:
       - name: Stop platform
         if: always()
         run: $COMPOSE down -v
+
+  balance-and-alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      E1_SPARK_LOCAL_IP: 127.0.0.1
+      SPARK_LOCAL_IP: 127.0.0.1
+      RABBITMQ_AMQP_URL: amqp://e1bank:e1bank@localhost:5672/%2F
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -e ".[stream,spark,dev]"
+      - name: Type-check the balance job and the alert consumer
+        run: mypy --strict --implicit-reexport streaming/spark streaming/alerts_consumer.py
+      - name: Build Kafka Connect image with Debezium
+        run: $COMPOSE build connect
+      - name: Start platform
+        run: $COMPOSE up -d --wait --wait-timeout 360
+      - name: Unit tests (rules, dedup window, inferred accounts, publish/retry/DLX logic)
+        # Database tests create a throwaway database per test on the platform's Postgres.
+        env:
+          E1_TEST_DSN: postgresql://e1bank:e1bank@localhost:5432/postgres
+        run: >-
+          pytest -q -rs tests/streaming/test_alert_config.py tests/streaming/test_alerts_consumer.py
+          tests/streaming/test_rabbit_publish.py tests/streaming/test_pg_sink.py
+          tests/streaming/spark/test_balance_alerts.py
+      - name: Create topics
+        run: python -m streaming.create_topics
+      - name: Apply RabbitMQ definitions
+        run: python -m streaming.rabbit_setup
+      - name: Replay the fixture through Postgres and the outbox
+        run: python -m streaming.cdc_smoke
+      - name: balance_and_alerts end to end (balances, alerts, replay, latency, DLX)
+        run: python -m streaming.spark.balance_e2e
+      - name: Logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200
+      - name: Stop platform
+        if: always()
+        run: $COMPOSE down -v
