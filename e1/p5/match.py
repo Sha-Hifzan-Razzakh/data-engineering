@@ -114,7 +114,9 @@ def _run_locked(
     records, per_source = load_source_names(conn, cfg, std)
     loaded = [name for name, n in per_source.items() if n >= 0]
     names = write_match_names(conn, records, run_id, loaded)
-    log_step(conn, run_id, 1, "standardise", None, ReturnCode.SUCCESS, names, str(per_source))
+    log_step(
+        conn, run_id, 1, "standardise", None, ReturnCode.SUCCESS, names, json.dumps(per_source)
+    )
     if not records:
         finish_run(conn, run_id, ReturnCode.NO_NEW_DATA, params={"per_source": per_source})
         return MatchRun(run_id, ReturnCode.NO_NEW_DATA, 0, 0, {}, {"per_source": per_source})
