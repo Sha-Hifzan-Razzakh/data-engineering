@@ -1,7 +1,7 @@
 """Binance spot trade file landing: URLs, period choice, checksum gate and volume paths.
 
-Everything here is pure and typed except :func:`download`, which uses httpx with a small
-local retry. Once E1-PR-02 lands, the retry switches to ``de_core.errors.retry``.
+Everything here is pure and typed except :func:`download`, which uses httpx with its own small
+retry loop (exponential backoff on 429, 5xx and transport errors; a 404 returns None).
 
 Path pattern (binance-public-data): each ZIP sits next to a ``<zip>.CHECKSUM`` file holding
 ``<sha256>  <file name>``, the format ``sha256sum -c`` reads.
@@ -247,8 +247,7 @@ def download(
 ) -> bytes | None:
     """GET ``url`` with exponential backoff on 429/5xx and transport errors.
 
-    Returns ``None`` for 404 (file not published yet). Local retry until E1-PR-02 provides
-    ``de_core.errors.retry``.
+    Returns ``None`` for 404 (file not published yet).
     """
     for attempt in range(1, max_attempts + 1):
         try:

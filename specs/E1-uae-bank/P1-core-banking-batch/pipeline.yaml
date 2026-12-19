@@ -193,8 +193,12 @@ entities:
          transform: is_question_mark}
       - {source: crimes_96, target: crimes_96, type: integer}
 
+# P1 gold is built by e1.p1 (`engine gold dims`, `engine gold facts`, or the gold steps of
+# `engine run`) from sql/e1/p1/gold/, not by `engine pipeline gold`: these entries describe the
+# tables and carry no `build:` file. dim_date comes from sql/e1/p1/gold/refresh/010_dim_date.sql,
+# which needs the date range as parameters that `engine pipeline gold` does not pass.
 gold:
-  - {table: gold.dim_date, kind: reference, build: sql/gold/dim_date.sql}
+  - {table: gold.dim_date, kind: reference}
   - {table: gold.dim_district, kind: dimension, scd: 1, natural_key: [district_id],
      unknown_member: true, depends_on: [silver.district]}
   - {table: gold.dim_client, kind: dimension, scd: 1, natural_key: [client_id],

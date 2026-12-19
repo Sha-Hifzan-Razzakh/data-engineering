@@ -290,9 +290,9 @@ Client dimension (SCD Type 1); inferred members allowed. Grain: One client. Prim
 | --- | --- | --- | --- | --- | --- | --- |
 | `client_sk` | bigint | BIGINT | no | internal |  | Surrogate key. |
 | `client_id` | bigint | BIGINT | no | pii (direct) | `mask_id_bigint` | Natural key. |
-| `birth_date` | date | DATE | no | pii (quasi) | `mask_birth_date` | Birth date, shifted +28 years. |
-| `birth_year` | smallint | SMALLINT | no | confidential |  | Year of birth_date. |
-| `gender` | char(1) | STRING | no | pii (quasi) | `mask_string_null` | F or M. |
+| `birth_date` | date | DATE | yes | pii (quasi) | `mask_birth_date` | Birth date, shifted +28 years; null for the unknown and inferred members. |
+| `birth_year` | smallint | SMALLINT | yes | confidential |  | Year of birth_date. |
+| `gender` | char(1) | STRING | yes | pii (quasi) | `mask_string_null` | F or M; null for the unknown and inferred members. |
 | `district_sk` | integer | INT | no | internal |  | Home district; -1 if missing. |
 | `is_inferred` | boolean | BOOLEAN | no | internal |  | Created from a fact before the client arrived. |
 | `_run_id` | bigint | BIGINT | no | internal |  | Run that last wrote the row (ctl.run). |
@@ -339,7 +339,7 @@ Transaction fact in CZK and AED; partitioned by month of trans_date. Grain: One 
 | `balance_czk` | numeric(12,2) | DECIMAL(12,2) | no | confidential |  | Balance after the transaction. |
 | `balance_aed` | numeric(12,2) | DECIMAL(12,2) | no | confidential |  | Balance in AED. |
 | `rate_carried_forward` | boolean | BOOLEAN | no | internal |  | AED rate carried from earlier day. |
-| `client_age_at_transaction` | smallint | SMALLINT | no | confidential |  | Whole years. |
+| `client_age_at_transaction` | smallint | SMALLINT | yes | confidential |  | Whole years; null when the owner is the unknown or an inferred client. |
 | `_run_id` | bigint | BIGINT | no | internal |  | Run that last wrote the row (ctl.run). |
 | `_updated_at` | timestamptz | TIMESTAMP | no | internal |  | When the row was last written, UTC. |
 

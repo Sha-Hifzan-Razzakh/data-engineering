@@ -10,7 +10,8 @@
 ``dim_developer``, ``dim_broker``), 8. match metrics and the labelled-pair regression.
 
 A second run while one holds the lock exits with return code 2. Over the pair budget the
-run fails with return code 4 and nothing past the names is written. A golden-record rule
+run fails with return code 4 and nothing past the names is written. Any other error closes the
+run with return code 4 and is re-raised. A golden-record rule
 failure (M02, M03) fails the run with return code 4 and rolls step 7 back; precision below
 its band on the labelled set (M06) ends the run with return code 3.
 """
@@ -100,21 +101,55 @@ def run_match(
             log_step(conn, run_id, 1, "lock", None, ReturnCode.NO_NEW_DATA, 0, message)
             finish_run(conn, run_id, ReturnCode.NO_NEW_DATA, params={"locked": True})
             return MatchRun(run_id, ReturnCode.NO_NEW_DATA, 0, 0, {}, {"locked": True})
-        return _run_locked(conn, cfg, digest, run_date or dt.date.today())
+        day = run_date or dt.date.today()
+        run_id = start_run(
+            conn, cfg.pipeline, digest, {"steps": "standardise..metrics", "run_date": str(day)}
+        )
+        try:
+            return _run_locked(conn, cfg, run_id, day)
+        except BaseException as exc:
+            _record_failure(conn, run_id, exc)
+            raise
+
+
+def _record_failure(conn: psycopg.Connection, run_id: int, exc: BaseException) -> None:
+    """Close a run that raised with code 4 (the error itself is re-raised by the caller)."""
+    try:
+        if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+            conn.rollback()
+        log_step(
+            conn,
+            run_id,
+            _next_step_no(conn, run_id),
+            "error",
+            None,
+            ReturnCode.FAILURE,
+            None,
+            f"{type(exc).__name__}: {exc}"[:2000],
+        )
+        finish_run(conn, run_id, ReturnCode.FAILURE)
+    except psycopg.Error:  # pragma: no cover - audit must not hide the real error
+        log.exception("could not record the failed run %s", run_id)
+
+
+def _next_step_no(conn: psycopg.Connection, run_id: int) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(max(step_no), 0) + 1 FROM ctl.step_log WHERE run_id = %s", (run_id,)
+    ).fetchone()
+    return int(row[0]) if row else 1
 
 
 def _run_locked(
-    conn: psycopg.Connection, cfg: MatchConfig, digest: str, run_date: dt.date
+    conn: psycopg.Connection, cfg: MatchConfig, run_id: int, run_date: dt.date
 ) -> MatchRun:
-    run_id = start_run(
-        conn, cfg.pipeline, digest, {"steps": "standardise..metrics", "run_date": str(run_date)}
-    )
     std = Standardiser.from_config(cfg.standardise)
 
     records, per_source = load_source_names(conn, cfg, std)
     loaded = [name for name, n in per_source.items() if n >= 0]
     names = write_match_names(conn, records, run_id, loaded)
-    log_step(conn, run_id, 1, "standardise", None, ReturnCode.SUCCESS, names, str(per_source))
+    log_step(
+        conn, run_id, 1, "standardise", None, ReturnCode.SUCCESS, names, json.dumps(per_source)
+    )
     if not records:
         finish_run(conn, run_id, ReturnCode.NO_NEW_DATA, params={"per_source": per_source})
         return MatchRun(run_id, ReturnCode.NO_NEW_DATA, 0, 0, {}, {"per_source": per_source})
@@ -134,12 +169,13 @@ def _run_locked(
         )
         return MatchRun(run_id, ReturnCode.FAILURE, names, exc.metrics.pairs, {}, details)
     write_pairs(conn, pairs, run_id)
-    log_step(conn, run_id, 2, "block", None, ReturnCode.SUCCESS, len(pairs), str(metrics.as_dict()))
+    block_message = json.dumps(metrics.as_dict(), default=str)
+    log_step(conn, run_id, 2, "block", None, ReturnCode.SUCCESS, len(pairs), block_message)
 
     scores = score_pairs(pairs, records, cfg.scoring, cfg.thresholds)
     write_scores(conn, scores, run_id)
     decisions = decision_counts(scores)
-    log_step(conn, run_id, 3, "score", None, ReturnCode.SUCCESS, len(scores), str(decisions))
+    log_step(conn, run_id, 3, "score", None, ReturnCode.SUCCESS, len(scores), json.dumps(decisions))
 
     forced = apply_decisions(conn, run_id)
     log_step(conn, run_id, 4, "decide", None, ReturnCode.SUCCESS, forced, None)

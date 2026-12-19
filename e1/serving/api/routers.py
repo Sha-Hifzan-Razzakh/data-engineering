@@ -8,15 +8,20 @@ from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import JSONResponse
 
 from e1.serving.api.auth import get_principal, get_settings
 from e1.serving.api.db import ConnectionPool, DictConnection, read_only_transaction
-from e1.serving.api.repositories import AccountRepository, SegmentRepository
-from e1.serving.api.schemas import Balance, SegmentReport, TransactionPage
+from e1.serving.api.repositories import (
+    AccountRepository,
+    ComplaintRepository,
+    SegmentRepository,
+)
+from e1.serving.api.schemas import Balance, ComplaintSummary, SegmentReport, TransactionPage
 from e1.serving.api.services import (
     AccountService,
     BadCursor,
+    ComplaintService,
+    NotBuilt,
     NotFound,
     Principal,
     SegmentService,
@@ -45,6 +50,12 @@ def get_segment_service(
     conn: Annotated[DictConnection, Depends(get_connection)],
 ) -> SegmentService:
     return SegmentService(SegmentRepository(conn))
+
+
+def get_complaint_service(
+    conn: Annotated[DictConnection, Depends(get_connection)],
+) -> ComplaintService:
+    return ComplaintService(ComplaintRepository(conn))
 
 
 Who = Annotated[Principal, Depends(get_principal)]
@@ -96,10 +107,17 @@ def segments(
     return service.report(who, month, region)
 
 
-@router.get("/complaints/summary", tags=["complaints"])
-def complaints_summary(who: Who) -> JSONResponse:
-    """Placeholder until P2 gold (fact_complaint, agg_complaint_month) lands."""
-    return JSONResponse(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        content={"detail": "complaints summary arrives with P2 gold (E1-PR-16)"},
-    )
+@router.get("/complaints/summary", response_model=ComplaintSummary, tags=["complaints"])
+def complaints_summary(
+    who: Who,
+    service: Annotated[ComplaintService, Depends(get_complaint_service)],
+    month: Annotated[
+        dt.date | None, Query(description="any day of the month; default the latest month")
+    ] = None,
+    product: Annotated[str | None, Query(description="one CFPB product, e.g. Mortgage")] = None,
+) -> ComplaintSummary:
+    """CFPB complaints received in one month, in total and by product (P2 gold)."""
+    try:
+        return service.summary(month, product)
+    except NotBuilt as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc

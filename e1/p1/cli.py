@@ -1,4 +1,8 @@
-"""``engine fx bootstrap``, ``engine gold dims`` and ``engine gold facts``."""
+"""``engine fx bootstrap``, ``engine gold dims`` and ``engine gold facts``.
+
+Each exits with its run's return code (2 when another run holds the pipeline lock); a de_core
+error prints one line and exits with its code (4 for a config or other failure).
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ from typing import Annotated
 
 import typer
 
+from de_core.cli_support import fail
 from de_core.config import LoadedConfig, load_config
 from de_core.errors import DeCoreError, LockNotAcquiredError, ReturnCode
 
@@ -51,7 +56,12 @@ def _locked(loaded: LoadedConfig, dsn: str, what: str) -> Iterator[None]:
 
 
 def _date(value: str | None, default: date) -> date:
-    return default if value is None else datetime.strptime(value, "%Y-%m-%d").date()
+    if value is None:
+        return default
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise typer.BadParameter(f"not a YYYY-MM-DD date: {value}") from exc
 
 
 @fx_app.command("bootstrap")
@@ -69,24 +79,19 @@ def bootstrap(
     from e1.p1 import fx
     from e1.p1.gold_dims import load_fx
 
+    dsn = _dsn(target_dsn)
+    first, last = _date(start, fx.DEFAULT_START), _date(end, fx.DEFAULT_END)
     try:
-        dsn = _dsn(target_dsn)
-        result = load_fx(
-            _load(pipeline, dsn),
-            dsn=dsn,
-            start=_date(start, fx.DEFAULT_START),
-            end=_date(end, fx.DEFAULT_END),
-            csv_path=csv,
-        )
+        result = load_fx(_load(pipeline, dsn), dsn=dsn, start=first, end=last, csv_path=csv)
     except DeCoreError as exc:
-        typer.echo(f"fx bootstrap failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("fx bootstrap failed", exc) from exc
     res = result.fx
     assert res is not None
     typer.echo(
         f"run {result.run_id}: {res.observations} ECB observations, {res.rows} daily rows,"
         f" inserted {res.inserted}, updated {res.updated}"
     )
+    raise typer.Exit(int(result.return_code))
 
 
 @gold_app.command("dims")
@@ -100,22 +105,21 @@ def dims(
     """Build dim_date, dim_district, dim_client and dim_account (SCD Type 1)."""
     from e1.p1.gold_dims import build_dims
 
+    dsn = _dsn(target_dsn)
+    day = None if as_of is None else _date(as_of, date.today())
     try:
-        dsn = _dsn(target_dsn)
         loaded = _load(pipeline, dsn)
         with _locked(loaded, dsn, "gold dims"):
-            result = build_dims(
-                loaded, dsn=dsn, as_of=None if as_of is None else _date(as_of, date.today())
-            )
+            result = build_dims(loaded, dsn=dsn, as_of=day)
     except DeCoreError as exc:
-        typer.echo(f"gold dims failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("gold dims failed", exc) from exc
     typer.echo(f"run {result.run_id} (as of {result.as_of.isoformat()})")
     for s in result.steps:
         typer.echo(
             f"{s.step:22} {s.table:18} inserted {s.inserted:>6,}  updated {s.updated:>6,}"
             f"  inferred {s.inferred:>4,}"
         )
+    raise typer.Exit(int(result.return_code))
 
 
 @gold_app.command("facts")
@@ -132,19 +136,22 @@ def facts(
     """Bring fact_transaction, the balance and loan snapshots and agg_account_month up to date."""
     from e1.p1.gold_facts import build_facts
 
+    dsn = _dsn(target_dsn)
+    day = None if as_of is None else _date(as_of, date.today())
     try:
-        dsn = _dsn(target_dsn)
         loaded = _load(pipeline, dsn)
         with _locked(loaded, dsn, "gold facts"):
-            result = build_facts(
-                loaded, dsn=dsn, as_of=None if as_of is None else _date(as_of, date.today())
-            )
+            result = build_facts(loaded, dsn=dsn, as_of=day)
     except DeCoreError as exc:
-        typer.echo(f"gold facts failed: {exc}", err=True)
-        raise typer.Exit(int(ReturnCode.FAILURE)) from exc
+        raise fail("gold facts failed", exc) from exc
+    silver = (
+        f"silver runs {result.since + 1}..{result.silver_run_id}"
+        if result.silver_run_id > result.since
+        else f"no silver runs after {result.since}"
+    )
     typer.echo(
-        f"run {result.run_id} (silver runs {result.since + 1}..{result.silver_run_id},"
-        f" snapshot through {result.clock.isoformat()}): return code {int(result.return_code)}"
+        f"run {result.run_id} ({silver}, snapshot through {result.clock.isoformat()}):"
+        f" return code {int(result.return_code)}"
     )
     for s in result.steps:
         typer.echo(f"{s.step:32} {s.table:34} {s.rows:>10,}")
@@ -154,5 +161,4 @@ def facts(
             f"reconcile {r.entity:16} silver {r.silver_rows:>9,} {r.silver_total:>18,}"
             f"  gold {r.gold_rows:>9,} {r.gold_total:>18,}  {state}"
         )
-    if result.return_code not in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA):
-        raise typer.Exit(int(result.return_code))
+    raise typer.Exit(int(result.return_code))

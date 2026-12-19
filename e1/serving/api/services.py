@@ -8,10 +8,18 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
-from e1.serving.api.repositories import AccountRepository, RegionScope, SegmentRepository
+from e1.serving.api.repositories import (
+    AccountRepository,
+    ComplaintRepository,
+    RegionScope,
+    SegmentRepository,
+)
 from e1.serving.api.schemas import (
     Balance,
+    ComplaintCounts,
+    ComplaintSummary,
     Owner,
+    ProductComplaints,
     RegionTotal,
     SegmentCell,
     SegmentReport,
@@ -27,6 +35,10 @@ class NotFound(Exception):
 
 class BadCursor(ValueError):
     """The pagination cursor can't be decoded."""
+
+
+class NotBuilt(Exception):
+    """The gold table behind a route doesn't exist in this database yet."""
 
 
 @dataclass(frozen=True)
@@ -130,4 +142,31 @@ class SegmentService:
         return SegmentReport(
             cells=[SegmentCell.model_validate(c) for c in cells],
             region_totals=[RegionTotal.model_validate(t) for t in totals],
+        )
+
+
+class ComplaintService:
+    def __init__(self, repo: ComplaintRepository) -> None:
+        self._repo = repo
+
+    def summary(self, month: dt.date | None, product: str | None) -> ComplaintSummary:
+        """One month of complaints (default: the latest month received), total and by product.
+
+        CFPB complaints are public US data with no PII in these counts, so every role sees the
+        same numbers and region scopes do not apply.
+        """
+        if not self._repo.exists():
+            raise NotBuilt("gold.fact_complaint does not exist: run the P2 CFPB pipeline first")
+        chosen = month.replace(day=1) if month else self._repo.latest_month()
+        if chosen is None:
+            empty = ComplaintCounts(
+                complaint_count=0, timely_pct=None, disputed_count=0, with_narrative_count=0
+            )
+            return ComplaintSummary(month=None, totals=empty, by_product=[])
+        [totals] = self._repo.counts(chosen, product, by_product=False)
+        rows = self._repo.counts(chosen, product, by_product=True)
+        return ComplaintSummary(
+            month=chosen,
+            totals=ComplaintCounts.model_validate(totals),
+            by_product=[ProductComplaints.model_validate(r) for r in rows],
         )

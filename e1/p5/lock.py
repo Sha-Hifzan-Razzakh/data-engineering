@@ -1,7 +1,8 @@
 """Run lock for P5: a Postgres session advisory lock keyed on the pipeline id.
 
-A local helper until E1-PR-11 lands the engine-wide run lock; it follows the same contract
-(``pg_try_advisory_lock`` on the pipeline id, a second run exits with return code 2).
+It follows the contract of the engine's run lock (``de_core.engine.lock``): a
+``pg_try_advisory_lock`` per pipeline id, and a second run exits with return code 2. Unlike the
+engine's lock it keys on the bare pipeline id and is taken on the caller's connection.
 """
 
 from __future__ import annotations

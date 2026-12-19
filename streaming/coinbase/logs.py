@@ -1,4 +1,4 @@
-"""Structured JSON logging for the producer (switches to de_core.observe once E1-PR-02 lands)."""
+"""Structured JSON logging for the producer: its own small formatter, one JSON object a line."""
 
 from __future__ import annotations
 

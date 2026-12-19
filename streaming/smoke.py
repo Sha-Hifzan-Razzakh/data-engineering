@@ -14,10 +14,12 @@ import logging
 import os
 import time
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
 
+from streaming.cli_args import parse_no_options
 from streaming.create_topics import ConfluentTopicAdmin, load_specs
 
 log = logging.getLogger("streaming.smoke")
@@ -124,7 +126,8 @@ def check_postgres() -> None:
     log.info("postgres ok")
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    parse_no_options("streaming.smoke", __doc__, argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     for check in (
         check_postgres,

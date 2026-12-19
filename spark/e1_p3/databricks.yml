@@ -7,8 +7,9 @@ bundle:
 
 variables:
   catalog:
-    description: Unity Catalog catalog for this target
-    default: e1_bank
+    # No default: every target names its Terraform catalog (e1_bank_dev, e1_bank_prod), so a
+    # new target without one fails at deploy instead of writing to a catalog that doesn't exist.
+    description: Unity Catalog catalog for this target (set per target)
   max_files:
     description: Quota guard, maximum files downloaded per run
     default: "10"
@@ -84,6 +85,9 @@ resources:
               - ${var.catalog}
               - --run-id
               - "{{job.run_id}}"
+        # silver_trades exits 2 when another P3 run is active (ctl.p3_run): a non-zero exit fails
+        # the task, so gold_market and optimize are skipped. Script tasks can't set the task
+        # values an If/else condition_task would need, so there is no cleaner "skipped" ending.
         - task_key: silver_trades
           depends_on:
             - task_key: bronze_autoloader

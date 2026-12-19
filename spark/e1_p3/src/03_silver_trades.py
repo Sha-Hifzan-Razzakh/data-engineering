@@ -3,6 +3,9 @@
 # whole files that drifted), keeps the first row per symbol + trade_id, MERGEs into
 # silver.trade, reconciles every file against the ingest log, records health checks, and
 # writes the run's totals to ctl.p3_run. Exit code 3 or 4 stops the job before gold.
+# Exit code 2 when another P3 run is active (concurrency guard): the task fails on purpose so
+# gold_market and optimize don't run. Python script tasks can't set the task values an
+# If/else condition task would need, so a non-zero exit is the only way to stop them.
 # mode=reprocess re-validates open quarantine rows instead of loading new bronze rows.
 from __future__ import annotations
 
@@ -71,7 +74,7 @@ def start_run(spark: Any, catalog: str, args: argparse.Namespace) -> None:
 
 
 def finish_run(spark: Any, catalog: str, run_id: int, code: int, totals: dict[str, int]) -> None:
-    status = "succeeded" if code <= silver.ReturnCode.NO_NEW_DATA else "failed"
+    status = {0: "succeeded", 1: "succeeded", 2: "skipped"}.get(int(code), "failed")
     spark.sql(
         f"""
         UPDATE {catalog}.ctl.p3_run SET
@@ -186,7 +189,7 @@ def main(argv: list[str]) -> int:
     run_sql_file(spark, "silver_trade.sql", args.catalog)
     if other_run_active(spark, args.catalog, args.run_id):
         print("another P3 run is active; exiting with code 2")
-        return 0
+        return int(silver.ReturnCode.NO_NEW_DATA)  # non-zero: stops gold_market and optimize
     start_run(spark, args.catalog, args)
     try:
         if args.mode == "reprocess":
@@ -207,7 +210,8 @@ def main(argv: list[str]) -> int:
         finish_run(spark, args.catalog, args.run_id, silver.ReturnCode.FAILURE, {})
         raise
     finish_run(spark, args.catalog, args.run_id, int(code), totals)
-    # Codes 0-2 let gold run; 3 (reconciliation) and 4 (drift) fail the task and stop gold.
+    # Codes 0-2 from the load let gold run (2: no bronze rows, gold finds no touched dates);
+    # 3 (reconciliation) and 4 (drift) fail the task and stop gold.
     return 0 if code <= silver.ReturnCode.NO_NEW_DATA else int(code)
 
 

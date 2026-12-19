@@ -69,7 +69,10 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
-python_version = "3.11"
+# 3.12, the version CI, the Airflow image and the Inspector image run. numpy >= 2.5 ships stubs
+# with 3.12-only syntax (`type` statements), which mypy refuses to parse when targeting 3.11.
+# Ruff's target-version (py311) still flags 3.12-only syntax in our own code.
+python_version = "3.12"
 packages = ["de_core", "e1"]
 strict = true
 ignore_missing_imports = true

@@ -22,7 +22,7 @@ import psycopg
 from psycopg import sql
 
 from de_core.config import LoadedConfig, apply
-from de_core.errors import ReturnCode
+from de_core.errors import ReturnCode, run_status
 from e1.p1 import fx
 
 log = logging.getLogger(__name__)
@@ -81,6 +81,26 @@ def ensure_gold_dimensions(conn: psycopg.Connection[Any]) -> None:
         conn.execute(path.read_text(encoding="utf-8"))
 
 
+def stamp_dimension_runs(conn: psycopg.Connection[Any], run_id: int) -> int:
+    """Give every dimension row without a ``_run_id`` the current run; returns rows stamped.
+
+    The DDL seeds the unknown members (-1) without a run, and ``gold.ensure_inferred_*`` called
+    by hand leaves ``_run_id`` empty. The run that first refreshes them is the one that wrote
+    them, so ``_run_id`` is never null (the catalog, contracts and Parquet export rely on it).
+    """
+    stamped = 0
+    for table in DIM_TABLES:
+        schema, name = table.split(".")
+        cur = conn.execute(
+            sql.SQL("UPDATE {} SET _run_id = %s, _updated_at = now() WHERE _run_id IS NULL").format(
+                sql.Identifier(schema, name)
+            ),
+            (run_id,),
+        )
+        stamped += cur.rowcount
+    return stamped
+
+
 def replay_clock(conn: psycopg.Connection[Any]) -> date | None:
     """The replay date if ``src.replay_clock`` is in this database, else None."""
     exists = conn.execute("SELECT to_regclass('src.replay_clock') IS NOT NULL").fetchone()
@@ -101,7 +121,7 @@ def _open_run(conn: psycopg.Connection[Any], loaded: LoadedConfig, params: dict[
 
 
 def _close_run(conn: psycopg.Connection[Any], run_id: int, code: ReturnCode, rows: int) -> None:
-    status = "succeeded" if code in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA) else "failed"
+    status = run_status(code)  # 0/1 succeeded, 2 skipped, 3/4 failed (de_core.errors)
     conn.execute(
         "UPDATE ctl.run SET ended_at = now(), status = %s, return_code = %s, rows_written = %s"
         " WHERE run_id = %s",
@@ -119,7 +139,7 @@ def _log_step(
     message: str,
     code: ReturnCode = ReturnCode.SUCCESS,
 ) -> None:
-    status = "succeeded" if code in (ReturnCode.SUCCESS, ReturnCode.NO_NEW_DATA) else "failed"
+    status = run_status(code)
     conn.execute(
         "INSERT INTO ctl.step_log (run_id, step_no, step, entity, status, return_code, rows,"
         " message, ended_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())",
@@ -180,6 +200,7 @@ def refresh_dims(
     engine (``engine run``) calls it under the engine's run with ``start_no`` after its steps.
     """
     ensure_gold_dimensions(conn)
+    stamp_dimension_runs(conn, run_id)
     params = {"run_id": run_id, "as_of": as_of, "start": date_start, "end": date_end}
     return _run_steps(conn, run_id, params, start_no=start_no)
 

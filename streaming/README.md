@@ -89,7 +89,7 @@ the registered schema in tests and in the CDC smoke test).
 engine db upgrade                                  # or: python -m de_core.state.cli upgrade
 python -m streaming.register_schemas --verify-incompatible
 python -m streaming.register_connectors           # idempotent; waits for RUNNING
-replay init --data-dir data/berka && replay advance --days 1
-replay prune-outbox --older-than-days 7           # nightly; the router ignores deletes
+engine replay init --data-dir data/berka && engine replay advance --days 1
+engine replay prune-outbox --older-than-days 7           # nightly; the router ignores deletes
 python -m streaming.cdc_smoke                     # end-to-end check used in CI
 ```

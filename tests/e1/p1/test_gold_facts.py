@@ -361,3 +361,10 @@ def test_cli_gold_facts(gold: Gold) -> None:
         gold.clock
     )
     assert gold.clock - timedelta(days=200) < date(2021, 1, 1)
+    # E4: nothing new is return code 2, and the CLI exits with it (it used to exit 0 and
+    # print "silver runs N+1..N")
+    again = CliRunner().invoke(
+        app, ["gold", "facts", "--pipeline", str(P1_PIPELINE), "--target-dsn", gold.dsn]
+    )
+    assert again.exit_code == 2, again.output
+    assert "return code 2" in again.output and "no silver runs after" in again.output

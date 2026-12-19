@@ -11,7 +11,7 @@ the `ctl` schema and the layer tables the engine already writes.
 |---|---|
 | Pipelines | `ctl.pipeline` (+ the `pipeline.yaml` under `specs/E1-uae-bank/**` whose `pipeline.id` matches, for the raw config text) |
 | Entities | `ctl.pipeline_entity`, `ctl.column_map`, `ctl.quality_rule` |
-| Runs | `ctl.run` (params: `mode` incremental/backfill/rebuild, `attempts`, `resumed_at`, `retries`, `windows`, `rebuild_layer`, `backfill_from/to` when present), `ctl.step_log` |
+| Runs | `ctl.run` (params: `mode` incremental/backfill/rebuild, `attempts`, `resumed_at`, `retries`, `windows`, `rebuild_layer`, `backfill` (a `[from, to]` pair) when present), `ctl.step_log` |
 | State | `ctl.watermark`; window per run from `ctl.run.params.windows` |
 | Checks | `ctl.reconciliation` (per run, entity, layer), `ctl.observation` (metric, value, band, breached) |
 | Data | bronze tables (`_run_id`, `_ingested_at`, `_source_ref`, `_row_hash`, `_src_updated_at`), silver tables, quarantine tables (`quarantine_id`, `rule_id`, `reason`, `failed_rules`, `status` open/resolved/discarded, `run_id`, `quarantined_at`, `resolved_run_id`, plus the batch's own columns) |
@@ -28,7 +28,7 @@ Rules:
 - Missing data is `null`, never `0`. Something the engine did not record is `null` plus, where the
   UI must explain it, a `"not_recorded"` string in the field's `_note`.
 - Times are ISO 8601 with offset. Durations are `*_ms` integers.
-- Settings (env): `INSPECT_DSN` (falls back to `E1_DSN`), `INSPECT_SHOW_PII` (default false),
+- Settings (env): `INSPECT_DSN` (falls back to `E1BANK_DSN`, then the deprecated `E1_DSN`), `INSPECT_SHOW_PII` (default false),
   `INSPECT_API_KEY` (optional; when set every `/api` call needs header `X-API-Key`), `INSPECT_REPO_ROOT`
   (to find `specs/` and `airflow/config/dags/`; default: the repo root).
 

@@ -50,7 +50,8 @@ VOLUME_HISTORY_DAYS = 7
 class ReturnCode(IntEnum):
     """Step return codes from the Overview tab.
 
-    Mirrors ``de_core.errors.ReturnCode`` (PR-02); switch to that import once it merges.
+    Same values as ``de_core.errors.ReturnCode``; kept here because the Spark tasks use the
+    shorter name ``QUALITY_THRESHOLD`` for code 3.
     """
 
     SUCCESS = 0

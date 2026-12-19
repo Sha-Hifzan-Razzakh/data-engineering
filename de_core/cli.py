@@ -3,10 +3,15 @@
 ``engine run`` (P1 run lifecycle), ``db``, ``config``, ``tables``, ``pipeline`` (API pipelines:
 ``pipeline entity`` and ``pipeline gold``), ``extract``, ``validate``, ``reprocess``, ``silver``,
 ``reconcile-keys``, ``drift-check``, ``replay``, ``fx``, ``gold`` and ``match``.
+
+Exit status: a command's return code (0-4); 64 for a usage error; 4 for a configuration error
+or any other uncaught error (one line; ``DE_DEBUG=1`` prints the traceback). See
+:mod:`de_core.cli_support`.
 """
 
 import typer
 
+from de_core.cli_support import ReturnCodeGroup
 from de_core.config.cli import app as config_app
 from de_core.engine.cli import backfill_app, run
 from de_core.load.cli import extract
@@ -16,7 +21,7 @@ from de_core.silver.cli import drift_check, reconcile_keys, silver
 from de_core.state.cli import app as db_app
 from de_core.validate.cli import reprocess, validate
 
-app = typer.Typer(help="de_core pipeline engine", no_args_is_help=True)
+app = typer.Typer(cls=ReturnCodeGroup, help="de_core pipeline engine", no_args_is_help=True)
 app.add_typer(db_app, name="db")
 app.add_typer(config_app, name="config")
 app.add_typer(tables_app, name="tables")

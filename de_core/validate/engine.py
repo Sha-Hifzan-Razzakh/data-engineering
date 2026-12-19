@@ -11,7 +11,8 @@ Order inside one transaction:
    quarantined in step 4 (R01). Its threshold falls back to ``defaults.quarantine`` when the
    profile has no such rule.
 
-Every rule's count lands in ``ctl.step_log`` and the quarantined total in ``ctl.run``.
+Every rule's count lands in ``ctl.step_log``; ``ctl.run.rows_quarantined`` is recomputed from
+the quarantine tables.
 """
 
 from __future__ import annotations
@@ -30,7 +31,11 @@ from de_core.config import ResolvedEntity
 from de_core.errors import ConfigError, QualityThresholdError, ReturnCode
 from de_core.validate import sql as q
 from de_core.validate.models import QualityRule
-from de_core.validate.quarantine import ensure_quarantine, route_to_quarantine
+from de_core.validate.quarantine import (
+    ensure_quarantine,
+    refresh_rows_quarantined,
+    route_to_quarantine,
+)
 from de_core.validate.registry import RegisteredRule
 
 log = logging.getLogger(__name__)
@@ -283,7 +288,8 @@ def _as_float(value: Any) -> float:
 
 
 def log_result(conn: psycopg.Connection[Any], run_id: int, result: ValidationResult) -> None:
-    """One ``ctl.step_log`` row per rule plus a summary; add the quarantined total to the run."""
+    """One ``ctl.step_log`` row per rule plus a summary; recompute the run's quarantined total
+    from its quarantine tables (a re-validation never inflates it)."""
 
     def next_step() -> int:
         row = conn.execute(
@@ -330,7 +336,4 @@ def log_result(conn: psycopg.Connection[Any], run_id: int, result: ValidationRes
             json.dumps(summary),
         ),
     )
-    conn.execute(
-        "UPDATE ctl.run SET rows_quarantined = rows_quarantined + %s WHERE run_id = %s",
-        (result.rows_quarantined, run_id),
-    )
+    refresh_rows_quarantined(conn, run_id)

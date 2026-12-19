@@ -1,10 +1,16 @@
 # P3 treasury lakehouse: Databricks bundle
 
-Epic 1, project P3. This bundle deploys the `e1_p3_daily` job to Databricks (Free Edition or
-Azure Databricks). E1-PR-20 implements the first task, `download_and_verify`; later PRs add
-`bronze_autoloader` (PR-21), `silver_trades` (PR-22), `gold_market` (PR-23) and `optimize` (PR-24).
+Epic 1, project P3. This bundle deploys three jobs to Databricks (Free Edition or Azure
+Databricks): `e1_p3_daily` with five tasks, `download_and_verify` (PR-20) →
+`bronze_autoloader` (PR-21) → `silver_trades` (PR-22) → `gold_market` (PR-23) → `optimize`
+(PR-24); the weekly `e1_p3_weekly_maintenance`; and the manual `e1_p3_restore_table` (both
+PR-24). All of them are implemented.
 
-## What the first task does
+`silver_trades` stops the job before gold with exit code 3 (reconciliation) or 4 (drift), and
+with exit code 2 when another P3 run is still `running` in `ctl.p3_run` (the concurrency
+guard): any non-zero exit fails the task, so `gold_market` and `optimize` do not run.
+
+## What the download task does
 
 1. Plans files: yesterday's daily file per symbol (`mode=daily`), or one month per symbol
    (`mode=monthly_backfill`, `month=YYYY-MM`; empty month means every complete month from 2024-01).

@@ -1,6 +1,8 @@
 """Exception hierarchy, error classification, return codes, retries and timeouts."""
 
 from de_core.errors.exceptions import (
+    EX_USAGE,
+    CommandUsageError,
     ConfigError,
     DeCoreError,
     ErrorClass,
@@ -12,10 +14,14 @@ from de_core.errors.exceptions import (
     SourceError,
     TransientSourceError,
     classify,
+    exit_code_for,
+    run_status,
 )
 from de_core.errors.retry import Deadline, RetryPolicy, retry
 
 __all__ = [
+    "EX_USAGE",
+    "CommandUsageError",
     "ConfigError",
     "DeCoreError",
     "Deadline",
@@ -29,5 +35,7 @@ __all__ = [
     "SourceError",
     "TransientSourceError",
     "classify",
+    "exit_code_for",
     "retry",
+    "run_status",
 ]
