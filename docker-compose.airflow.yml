@@ -32,6 +32,10 @@ x-airflow-common: &airflow-common
     # What the task callables read. .env's E1BANK_DSN points at localhost, which inside a
     # container is the container itself; use the compose service instead, or AIRFLOW_E1BANK_DSN.
     E1BANK_DSN: ${AIRFLOW_E1BANK_DSN:-postgresql://${E1BANK_USER:-e1bank}:${E1BANK_PASSWORD:-e1bank}@postgres:5432/${E1BANK_DB:-e1bank}}
+    # e1_analytics_daily (de_assist.cli.scheduled_recipes) reads through INSPECT_DSN and writes
+    # assist.* / analytics.* through ASSIST_DSN; the same service, for the same reason.
+    INSPECT_DSN: ${AIRFLOW_E1BANK_DSN:-postgresql://${E1BANK_USER:-e1bank}:${E1BANK_PASSWORD:-e1bank}@postgres:5432/${E1BANK_DB:-e1bank}}
+    ASSIST_DSN: ${AIRFLOW_E1BANK_DSN:-postgresql://${E1BANK_USER:-e1bank}:${E1BANK_PASSWORD:-e1bank}@postgres:5432/${E1BANK_DB:-e1bank}}
     E1_DLD_LANDING: /opt/repo/data/landing/dld
   volumes:
     - ./airflow/dags:/opt/airflow/dags

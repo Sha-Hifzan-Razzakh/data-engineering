@@ -1603,6 +1603,10 @@ Every target, with what `make -n` prints (the commands it runs).
 | `inspect-demo` | `de-inspect demo --dsn postgresql://postgres@localhost:5432/e1_inspect_demo --create` | Override with `make inspect-demo INSPECT_DEMO_DSN=...` |
 | `inspect` | `cd inspector && npm ci && npm run build` then `INSPECT_DSN=<INSPECT_DSN, else $E1BANK_DSN, else postgresql://e1bank:e1bank@localhost:5432/e1bank> de-inspect serve --port 8090` | Override with `make inspect INSPECT_DSN=...` |
 | `inspect-up` | `docker compose -f docker-compose.yml -f docker-compose.inspector.yml up -d --build inspector` | Inspector in Docker on port 8090 |
+| `assist-install` | `pip install -e ".[dev,api,assist]"` | Assist's extra on top of `install`; `de-assist` is in the [Assist user guide](assist-user-guide.md#12-cli-reference) |
+| `assist-index` | `de-assist index` | Indexes the docs corpus into Qdrant (profile and keys from the environment) |
+| `assist-up` | `docker compose -f docker-compose.yml -f docker-compose.inspector.yml -f docker-compose.assist.yml up -d --build qdrant inspector` | Qdrant plus the Inspector with `/api/v1/assist` |
+| `assist-demo` | `de-assist --qdrant-path ~/.cache/de_assist/qdrant-offline index`, `ask`, `queries run`, `recipe run --scheduled`, `analyses list`, offline on `INSPECT_DEMO_DSN` | Run `make inspect-demo` first |
 
 Two Makefile variables have defaults you can override on the command line:
 

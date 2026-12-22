@@ -118,3 +118,111 @@ jobs:
           docker build -f inspector/Dockerfile -t e1-inspector:ci .
           docker run --rm --entrypoint python e1-inspector:ci -c \
             "import de_core.inspect.api, pathlib; assert pathlib.Path('/opt/repo/inspector/dist/index.html').exists()"
+
+  assist:
+    # Assist end to end on the offline profile (fake models, no keys) with a real Qdrant server:
+    # the server tests, then the CLI and the Inspector's /api/v1/assist on a demo database made
+    # by the real engine, then the compose overlay and the Inspector image with the assist extra.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      qdrant:
+        image: qdrant/qdrant:v1.21.0
+        ports: ["6333:6333"]
+    env:
+      E1_TEST_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+      INSPECT_DSN: postgresql://postgres:postgres@localhost:5432/e1_assist_demo
+      ASSIST_DSN: postgresql://postgres:postgres@localhost:5432/e1_assist_demo
+      ASSIST_PROFILE: offline
+      ASSIST_CONFIG: /tmp/assist-ci.yaml
+      QDRANT_URL: http://localhost:6333
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev,api,assist]"
+      - name: Wait for Qdrant
+        run: for i in $(seq 1 30); do curl -sf http://localhost:6333/readyz && break; sleep 2; done
+      - name: Tests that need a Qdrant server
+        run: pytest -m qdrant_server tests/assist -q -p no:cacheprovider
+      - name: The offline profile with the Qdrant server (CLI and Inspector share the index)
+        # The corpus still resolves against the checkout: /tmp holds no pyproject.toml, so the
+        # repo root is the working directory.
+        run: |
+          python - <<'PY'
+          import yaml
+
+          data = yaml.safe_load(open("configs/assist.yaml"))
+          data["profiles"]["offline"]["qdrant"] = {"location": "server"}
+          yaml.safe_dump(data, open("/tmp/assist-ci.yaml", "w"))
+          PY
+      - name: Build the demo database and migrate it
+        run: |
+          de-inspect demo --dsn "$INSPECT_DSN" --create
+          engine db upgrade --dsn "$INSPECT_DSN"
+      - name: Index, ask, run the scheduled recipes
+        run: |
+          set -euo pipefail
+          de-assist health
+          de-assist index --json > /tmp/index.json
+          de-assist index --json > /tmp/index-again.json
+          de-assist ask "How reliable was P1 in the last 7 days?"
+          de-assist ask "How reliable was P1 in the last 7 days?" --json > /tmp/ask.json
+          de-assist recipe run --scheduled
+          de-assist recipe run --scheduled --triggered-by cli --json > /tmp/scheduled.json
+          de-assist queries run run_summary --param days=30
+          de-assist analyses list
+          python - <<'PY'
+          import json
+
+          first, again = (json.load(open(f"/tmp/{n}.json")) for n in ("index", "index-again"))
+          assert first["files_indexed"] > 20 and first["files_failed"] == 0, first
+          assert again["files_indexed"] == 0, again
+          ask = json.load(open("/tmp/ask.json"))
+          assert ask["status"] in ("answered", "partial", "flagged"), ask["status"]
+          kinds = {s["kind"] for s in ask["sources"]}
+          assert {"query", "mart", "doc"} <= kinds, kinds
+          assert all(s["analysed_at"] for s in ask["sources"])
+          outcomes = json.load(open("/tmp/scheduled.json"))["outcomes"]
+          assert all(o["status"] in ("not_due", "reused") for o in outcomes), outcomes
+          print("assist CLI ok:", ask["analysis_id"], sorted(kinds))
+          PY
+      - name: Serve the Inspector with assist and call it
+        env:
+          ASSIST_ENABLED: "true"
+        run: |
+          de-inspect serve --port 8090 > /tmp/inspect.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8090/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8090/api/v1/assist/health > /tmp/health.json \
+            || (cat /tmp/inspect.log; exit 1)
+          curl -sf -X POST -H "Content-Type: application/json" \
+            -d '{"question": "Which P1 steps failed in the last 7 days?"}' \
+            http://127.0.0.1:8090/api/v1/assist/ask > /tmp/api-ask.json \
+            || (cat /tmp/inspect.log; exit 1)
+          python - <<'PY'
+          import json
+
+          health = json.load(open("/tmp/health.json"))
+          assert health["status"] == "ok", health
+          assert health["qdrant"]["status"] == "ok" and health["index"]["documents"] > 20, health
+          ask = json.load(open("/tmp/api-ask.json"))
+          assert ask["status"] in ("answered", "partial", "no_answer", "flagged"), ask
+          assert ask["analysis_id"] and ask["sources"], ask
+          print("assist API ok:", ask["analysis_id"], ask["status"])
+          PY
+      - name: Compose overlay and the Inspector image with the assist extra
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.inspector.yml -f docker-compose.assist.yml config -q
+          docker build -f inspector/Dockerfile --build-arg EXTRAS=api,assist -t e1-inspector:assist .
+          docker run --rm --entrypoint python e1-inspector:assist -c \
+            "import de_assist.api, de_assist.graph.workflow, pathlib; assert pathlib.Path('/opt/repo/configs/assist.yaml').is_file(); assert pathlib.Path('/opt/repo/docs/guide/assist-user-guide.md').is_file()"
+          docker run --rm -e ASSIST_PROFILE=offline --entrypoint de-assist e1-inspector:assist index --dry-run

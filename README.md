@@ -103,6 +103,7 @@ How the pipelines connect: [docs/guide/pipelines/README.md](docs/guide/pipelines
 | [Pipelines](docs/guide/pipelines/README.md) | One guide per project, P1 to P6 |
 | [Operations manual](docs/guide/operations-manual.md) | Daily operation, monitoring, retries and resume, quarantine, backfills, drift, recovery |
 | [Pipeline Inspector user guide](docs/guide/inspector-user-guide.md) | Every screen, settings, PII masking, demo database, Docker |
+| [Assist user guide](docs/guide/assist-user-guide.md) | Ask the pipelines questions: cited, timestamped answers from raw rows, analytics marts and the docs |
 | [CLI reference](docs/guide/cli-reference.md) | Every `engine` and `de-inspect` command, `python -m` tools, Makefile targets, exit codes |
 | [Configuration reference](docs/guide/configuration-reference.md) | `pipeline.yaml`, contracts, quality profiles, DAG specs, bundles, Terraform, environment variables |
 | [Control schema reference](docs/guide/control-schema-reference.md) | Every `ctl`, quarantine and `gov` table and column, return codes, step names |
