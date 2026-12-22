@@ -588,7 +588,14 @@ New nav group **Assist**:
 * **Analytics** (`/analytics`, `/analytics/:recipe`): recipe catalog with last run, schedule,
   freshness; a recipe page with params form, **Run** button, run history, and the mart rows of the
   chosen run (history picker by `analysed_at`) with a chart.
-* Run report: an "Analyses citing this run" panel.
+* **Raw numbers** (`/analytics/queries`): the query catalog; run one with a params form and see
+  the `QueryResult` rows and their `as_of` (the unprocessed numbers, no LLM).
+* **Compare** (`/analyses/:a/compare/:b`): summary, per-source match, as-of changes, row diffs.
+* Run report: an "Analyses citing this run" panel (hidden when assist answers 404 or 503).
+* Without assist (404) or with assist unavailable (503 / health `unavailable`) every page shows
+  an empty state that names `ASSIST_ENABLED` or the startup error. The pages load as their own
+  chunks; the client is `inspector/src/api/assist.ts`; with `VITE_FIXTURES=1` the GETs read
+  `inspector/src/fixtures/assist/*.json` and POSTs are refused.
 
 ## 12. CLI, Airflow, compose, configuration
 

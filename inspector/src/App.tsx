@@ -1,7 +1,8 @@
-// App shell (spec section 3): a 232 px left nav (Overview; group "Pipelines"), one route per screen, every selection
-// in the URL. Screens a later PR builds show a placeholder that names the PR.
-import { useEffect, useState, type ReactElement } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+// App shell (spec section 3): a 232 px left nav (Overview; groups "Pipelines" and "Assist"), one route per screen, every
+// selection in the URL. Screens a later PR builds show a placeholder that names the PR. The Assist screens
+// (docs/assist/SPEC.md section 11) load on first use, so the Inspector's own bundle does not grow with them.
+import { lazy, Suspense, useEffect, useState, type ReactElement } from "react";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 
 import { api, FIXTURES, getApiKey, setApiKey, useLoad } from "./api";
 import { Dot, TONE_COLOR } from "./components/ui";
@@ -16,12 +17,26 @@ import Quarantine from "./pages/Quarantine";
 import Runs from "./pages/Runs";
 import Schedules from "./pages/Schedules";
 
+const Ask = lazy(() => import("./pages/assist/Ask"));
+const Analyses = lazy(() => import("./pages/assist/Analyses"));
+const Analysis = lazy(() => import("./pages/assist/Analysis"));
+const Compare = lazy(() => import("./pages/assist/Compare"));
+const Analytics = lazy(() => import("./pages/assist/Analytics"));
+const Recipe = lazy(() => import("./pages/assist/Recipe"));
+const Queries = lazy(() => import("./pages/assist/Queries"));
+
+function Later({ children }: { children: ReactElement }) {
+  return <Suspense fallback={<p className="muted">Loading…</p>}>{children}</Suspense>;
+}
+
 interface Screen {
   path: string;
   title: string;
   what: string;
   pr: string;
   element?: ReactElement;
+  /** nav highlight: also the paths under it, except these (a sibling screen lives there) */
+  except?: string[];
   /** detail routes under this screen (not in the nav) */
   children?: { path: string; title: string; element?: ReactElement }[];
 }
@@ -48,6 +63,25 @@ const SCREENS: [string, Screen[]][] = [
         children: [{ path: "/backfills/:id", title: "Backfill", element: <BackfillPage /> }],
       },
       { path: "/schedules", title: "Schedules", pr: "E1-INSP-06", element: <Schedules />, what: "The Airflow DAGs, their tasks and the pipelines they run." },
+    ],
+  ],
+  [
+    "Assist",
+    [
+      { path: "/ask", title: "Ask", pr: "ASSIST-07", element: <Later><Ask /></Later>, what: "Ask about the pipelines and their data: answers that cite raw numbers, processed analytics and docs." },
+      {
+        path: "/analyses", title: "Analyses", pr: "ASSIST-07", element: <Later><Analyses /></Later>, what: "Every stored analysis with its time stamps, filtered by text, status, pipeline, run and dates.",
+        children: [
+          { path: "/analyses/:id", title: "Analysis", element: <Later><Analysis /></Later> },
+          { path: "/analyses/:id/compare/:other", title: "Compare analyses", element: <Later><Compare /></Later> },
+        ],
+      },
+      {
+        path: "/analytics", title: "Analytics", pr: "ASSIST-07", element: <Later><Analytics /></Later>, what: "Recipes and their marts: run them, their run history and the rows of each run.",
+        except: ["/analytics/queries"],
+        children: [{ path: "/analytics/:recipe", title: "Recipe", element: <Later><Recipe /></Later> }],
+      },
+      { path: "/analytics/queries", title: "Raw numbers", pr: "ASSIST-07", element: <Later><Queries /></Later>, what: "The named queries: run one for the unprocessed rows and their as-of stamps." },
     ],
   ],
 ];
@@ -121,6 +155,7 @@ function NavFoot() {
 
 export default function App() {
   const all = SCREENS.flatMap(([, s]) => s);
+  const { pathname } = useLocation();
   return (
     <div className="shell">
       <nav className="nav" aria-label="Inspector screens">
@@ -130,9 +165,14 @@ export default function App() {
           <div key={group || "top"}>
             {group && <h2>{group}</h2>}
             {items.map((s) => (
-              <NavLink key={s.path} to={s.path} end={s.path === "/"}>
+              <NavLink
+                key={s.path}
+                to={s.path}
+                end={s.path === "/"}
+                className={({ isActive }) => (isActive && !s.except?.some((p) => pathname.startsWith(p)) ? "active" : undefined)}
+              >
                 {s.title}
-                {!s.element && <span className="later">{s.pr.replace("E1-INSP-", "I-")}</span>}
+                {!s.element && <span className="later">{s.pr.replace("E1-INSP-", "I-").replace("ASSIST-", "A-")}</span>}
               </NavLink>
             ))}
           </div>
