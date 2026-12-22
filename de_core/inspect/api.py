@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import os
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime
@@ -357,6 +358,19 @@ def _handlers(app: FastAPI) -> None:
         return error(code, str(exc.detail), exc.status_code)
 
 
+def _mount_assist(app: FastAPI) -> None:
+    """``/api/v1/assist`` (docs/assist/SPEC.md section 10), only when ``ASSIST_ENABLED`` is true
+    and the ``assist`` extra is installed; otherwise the Inspector is unchanged."""
+    if os.environ.get("ASSIST_ENABLED", "").strip().lower() not in ("1", "true", "yes", "on"):
+        return
+    try:
+        import de_assist.api as assist_api
+    except ImportError as exc:
+        log.warning("ASSIST_ENABLED is set but de_assist cannot be imported: %s", exc)
+        return
+    assist_api.install(app)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -404,6 +418,7 @@ def create_app(
             allow_headers=["X-API-Key"],
         )
     app.include_router(router)
+    _mount_assist(app)
 
     @app.get("/health", response_model=m.Health, include_in_schema=False)
     def root_health(request: Request) -> dict[str, Any]:

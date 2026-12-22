@@ -457,23 +457,39 @@ checks, usage (tokens, cost), timings per node.
 
 ```
 condense ─► plan ─► gather ─► analyse ─► answer ─► check ─► save ─► END
-                       │                                      ▲
-                       └──────── nothing qualified ──────────┘ (status no_answer, no LLM call)
+                                 │                            ▲
+                                 └──── no evidence ───────────┘ (status no_answer, no LLM call)
 ```
 
 | Node | Does |
 |---|---|
-| `condense` | follow-up → standalone question (policy-intel `conversation.condense`; skipped with no history) |
-| `plan` | LLM (`plan.v1`, JSON) picks up to 6 steps from the query catalog, the recipe catalog and doc searches, with params; every step validated against its spec; invalid steps dropped with a reason. `RulePlanner` (keywords → steps) is the offline fake and the fallback when the LLM fails |
-| `gather` | runs query steps (D) and doc searches (S) concurrently (`asyncio.to_thread` for the DB) |
-| `analyse` | runs recipe steps (M): reuse when the fingerprint matches, else run, `triggered_by="agent"`; skipped when `allow_recipe_runs` is false and no stored result exists |
-| `answer` | the answer engine (§7) |
-| `check` | figure check (§7.4) |
-| `save` | writes `assist.analysis` + `assist.analysis_source` (+ conversation messages) |
+| `condense` | follow-up → standalone question (policy-intel `conversation.condense`; skipped with no history, and offline: the evidence-echo LLM cannot rewrite) |
+| `plan` | LLM (`plan.v1`, JSON) picks up to 6 steps from the query catalog, the recipe catalog and doc searches, with params; every step validated against its spec (unknown name, params the model refuses, duplicates, over `max_steps`); invalid steps dropped with a reason. `RulePlanner` (keywords → steps) is the offline planner (planner model `fake`) and the fallback when the LLM fails or leaves no valid step (`planner.fallback_to_rules`). A re-run replays the stored plan instead |
+| `gather` | runs query steps (D, `asyncio.to_thread`) and doc searches (S) concurrently; a query whose source is not deployed (`missing_sources`, no rows) is not evidence and is listed as skipped; an empty result from a table that exists is evidence |
+| `analyse` | runs recipe steps (M): reuse when the fingerprint matches, else run, `triggered_by="agent"`; with `allow_recipe_runs` false the newest stored result for the same params hash is cited, else the step is skipped with a reason. Then labels the evidence D1…, M1…, S1… |
+| `answer` | the answer engine (§7; it runs the figure check of §7.4 itself) |
+| `check` | gathers every check in one block: the engine's citations and figures, the planner and the steps it dropped, skipped steps, step errors, each evidence item (`reused` for M), the evidence time stamps |
+| `save` | writes `assist.analysis` + `assist.analysis_source` (+ conversation messages) in one transaction |
 
-State (`graph/state.py`): question, conversation_id, history, as_of, allow_recipe_runs, plan,
-evidence, answer, checks, timings, errors, analysis_id. The graph is compiled once per process;
-the checkpointer is in-memory (conversations are persisted by the store, not the checkpointer).
+Steps: `{"kind": "query"|"recipe"|"docs", "name", "params", "reason"}`. A docs step's name is the
+search text; its only params are `top_k` (1–20, default `retrieval.top_k`) and `source_kinds`.
+The plan stores params as planned; the requested `as_of` is added to every query and recipe step
+at run time (a step's own `as_of` wins). A failing step is recorded in `errors` (node, step,
+error) and the workflow goes on; a failing node falls back (empty plan, no evidence, an `error`
+answer) and is recorded too; only a failing save raises.
+
+State (`graph/state.py`): question, conversation_id, history, as_of, allow_recipe_runs, kind
+(`ask` | `rerun`), rerun_of, fixed_plan, plan, plan_outcome, queries, docs, searches, marts,
+created_recipe_runs, skipped, evidence, answer, generation, checks, timings (ms per node,
+merged), errors (appended), analysis_id, record. The graph is compiled once per `Assistant` and
+runs without a checkpointer: conversations are persisted by the store, and an in-memory
+checkpointer would keep every state for the life of the process.
+
+`build_assistant(config, settings, *, query_runner=None, recipe_runner=None, doc_index=None,
+llm=None, planner_llm=None, store=None)` → `Assistant` with `await ask(question, *,
+conversation_id=None, as_of=None, allow_recipe_runs=None)`, `await rerun(analysis_id)` (the
+stored plan and `requested_as_of` replayed now, saved with `rerun_of`, outside any conversation)
+and `compare(a, b)`; each returns the stored `AnalysisRecord`.
 
 ## 9. The analysis store (`assist` schema)
 
@@ -501,31 +517,60 @@ assist.recipe_run    (recipe_run_id bigint identity PK, recipe, version, params 
 Indexes: `analysis(analysed_at DESC)`, GIN on `analysis_source(run_ids)` (runs → analyses),
 `recipe_run(recipe, params_hash, started_at DESC)`, `recipe_run(fingerprint) WHERE status='succeeded'`.
 
-Re-run: a new analysis with `rerun_of` set. Compare: per label, `data_as_of` then vs now, and for
-D/M rows a cell-level diff on the key columns (added / removed / changed rows, with old → new).
+`db/store.py` (`AnalysisStore`, over `ASSIST_DSN`):
+
+* An ask without `conversation_id` starts a conversation (title = the question); with one it
+  continues it (unknown id → not found). Each analysis adds two messages: the question and the
+  answer (with `analysis_id`).
+* Sources: D/M rows keep columns, rows (at most `answer.store_rows`, `truncated` set when cut),
+  params as run (`QueryResult.params`, with the window), `AsOf`, `run_ids`; M also
+  `recipe_run_id`; S keeps `doc_key`, `doc_version`, `section`, `commit_sha`, `text`, with params
+  `{chunk_id, source_kind, score}` and `analysed_at` = the chunk's `indexed_at`.
+* `analysed_at` is when the ask started; `data_as_of_min/max`, `business_as_of_max` come from
+  `answer.trace.as_of_summary`; tokens and cost add condense, plan and answer calls.
+* Recipe runs: `analysis_source.recipe_run_id` is the link that always holds. In the same
+  transaction the store sets `recipe_run.analysis_id` on the runs the analysis computed itself
+  (not on reused ones, which keep the analysis that ran them first).
+* List filters: `q` (ILIKE on the question), `status`, `pipeline_id` (sources with
+  `params.pipeline_id`, or a question naming the id or its alias `P1`/`P5`), `run_id`
+  (`run_ids @> ARRAY[...]`), `from`/`to` on `analysed_at`, paging.
+
+Re-run: a new analysis with `rerun_of` set. Compare: sources pair by kind + name + params without
+the resolved window (`since`/`until`; documents by doc and section), in label order when a key
+repeats; per pair `data_as_of`/`business_as_of`/`analysed_at` then vs now, row counts, and for
+D/M rows a cell-level diff on the key columns (marts: the recipe key; queries: a declared key,
+else the first column) → added / removed / changed rows with old → new cells (each list capped
+at 200, counts exact, `partial` when a side was truncated); documents report a changed version
+or passage.
 
 ## 10. API (`/api/v1/assist`)
 
 Mounted into the Inspector app by `de_core.inspect.api.create_app` when `de_assist` imports and
-`ASSIST_ENABLED` is true; same error envelope and `X-API-Key` rule as `/api/v1/inspect`.
+`ASSIST_ENABLED` is true; same error envelope and `X-API-Key` rule as `/api/v1/inspect`. The
+`Assistant` is built once in the app's lifespan (queries through the Inspector's read-only pool,
+store and recipe runs through a pool on `ASSIST_DSN`); when the build fails the Inspector still
+runs and assist routes answer 503 `UNAVAILABLE` with the reason. Error codes:
+`BAD_REQUEST` 400, `UNAUTHORIZED` 401, `NOT_FOUND` 404 (unknown analysis, conversation, query,
+recipe, recipe run), `RECIPE_FAILED` 500, `DB_UNAVAILABLE` / `UNAVAILABLE` 503.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
-| GET | `/health` | | Qdrant, index (collection, chunks, last indexed), LLM configured, store reachable |
-| POST | `/ask` | `{question, conversation_id?, as_of?, allow_recipe_runs?: true}` | analysis (§9 shape, sources inline) |
-| GET | `/analyses` | `q, status, pipeline_id, run_id, from, to, page, page_size` | paged list (id, question, status, analysed_at, data_as_of range) |
-| GET | `/analyses/{id}` | | analysis with sources, trace |
+| GET | `/health` | | Qdrant, index (collection, chunks, last indexed), LLM configured, planner, store reachable |
+| POST | `/ask` | `{question, conversation_id?, as_of?, allow_recipe_runs?}` | analysis (§9 shape, sources inline, trace) |
+| GET | `/analyses` | `q, status, pipeline_id, run_id, from, to, page, page_size` | paged list (id, question, status, analysed_at, data_as_of range, source count) |
+| GET | `/analyses/{id}` | | analysis with sources, trace, re-runs |
 | POST | `/analyses/{id}/rerun` | | new analysis |
 | GET | `/analyses/{id}/compare/{other}` | | per-source diff |
 | GET | `/conversations/{id}` | | messages with analysis ids |
-| GET | `/queries` | | catalog (name, description, params JSON schema, columns, sources) |
-| POST | `/queries/{name}/run` | params | `QueryResult` (raw numbers, no LLM) |
+| GET | `/queries` | | catalog (name, description, grain, params JSON schema, columns, sources) |
+| POST | `/queries/{name}/run` | `{params}` (optional) | `QueryResult` (raw numbers, no LLM) |
 | GET | `/recipes` | | catalog + latest run per recipe |
-| POST | `/recipes/{name}/run` | `{params, reuse?: true}` | `MartResult` (`triggered_by="ui"` from the page, `"api"` otherwise via header `X-Assist-Caller`) |
-| GET | `/recipes/{name}/runs` | `page` | recipe runs, newest first |
-| GET | `/marts/{recipe}` | `recipe_run_id` (default: latest), `page` | mart rows of one run |
+| POST | `/recipes/{name}/run` | `{params, reuse?: true}` (optional) | `MartResult` (`triggered_by="ui"` with header `X-Assist-Caller: ui`, else `"api"`) |
+| GET | `/recipes/{name}/runs` | `page, page_size` | recipe runs, newest first |
+| GET | `/marts/{recipe}` | `recipe_run_id` (default: latest), `page, page_size` | mart rows of one run, with the run |
 
-`run_id` filter on `/analyses` uses `analysis_source.run_ids`; the Run report page calls it.
+`from`/`to` take a date (the whole UTC day) or a timestamp (inclusive); `page_size` is capped at
+200. `run_id` filter on `/analyses` uses `analysis_source.run_ids`; the Run report page calls it.
 
 ## 11. Inspector pages (ASSIST-07)
 
