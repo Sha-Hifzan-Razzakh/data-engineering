@@ -188,20 +188,23 @@ A query whose source table does not exist (a pipeline not deployed) returns an e
 ### 5.1 A recipe
 
 ```python
-from de_assist.analytics.recipe import recipe
+from de_assist.analytics.recipe import RecipeParams, recipe
 
 
-class Params(RecipeParams):  # pydantic; fields have defaults
+class Params(RecipeParams):  # pydantic; every field has a default; as_of is inherited
     days: int = 30
+    pipeline_id: str | None = None
 
 
 @recipe(
     name="run_reliability_daily",
     version="1",
     mart="analytics.run_reliability_daily",
-    inputs={"runs": ("run_list", lambda p: {"since_days": p.days, "limit": 10000})},
+    inputs={"runs": ("run_list", lambda p: p.query_params(days=p.days, pipeline_id=p.pipeline_id))},
     key=("pipeline_id", "day"),
-    schedule="daily",  # or None: run only on demand
+    columns=("pipeline_id", "day", "runs", ...),  # declared once; equals the table (tested)
+    schedule="daily",  # "weekly", or None: run only on demand
+    params=Params,  # optional: defaults to the annotation of `params`
     description="Success rate and p50/p95 duration per pipeline per day.",
 )
 def run_reliability_daily(
@@ -210,25 +213,52 @@ def run_reliability_daily(
 ```
 
 * Inputs are named queries (§4); the runner fetches them, the function only computes.
-* The function returns rows as dicts whose keys are exactly the mart's recipe columns.
+  `params.query_params(...)` drops `None` values and adds `as_of` and `limit=50000` (inputs must
+  be complete: a truncated input fails the run).
+* The function returns rows as dicts whose keys are exactly the mart's recipe columns; the key
+  columns must be non-null and unique. Checked at run time before anything is written.
 * `version` changes whenever the computation changes; old rows keep their version.
+* `time_sensitive=True` (only `freshness_sla`): the output measures against the time the inputs
+  were read (floored to the hour, or `as_of`), so that hour is part of the fingerprint.
+* `registry()`, `get(name)`, `specs()` (the catalog) import `de_assist.analytics.recipes` on first
+  use.
 
 ### 5.2 The runner
 
-`runner.run_recipe(name, params, *, triggered_by, analysis_id=None, reuse=True) -> MartResult`:
+`runner.run_recipe(name, params, *, query_runner, write_dsn, triggered_by, analysis_id=None,
+reuse=True, row_cap=500, now=None) -> MartResult`; `CatalogRecipeRunner(query_runner, write_dsn)`
+implements the `RecipeRunner` protocol.
 
-1. fetch every input through the query executor (read-only connection);
-2. `fingerprint = sha256(name, version, params_json, for each input: data_as_of, sql_sha256,
-   sha256 of its rows)`;
+1. fetch every input through the `QueryRunner` (read-only connection); a failing query raises
+   `RecipeInputError` before anything is written;
+2. `fingerprint = sha256(name, version, canonical params JSON, for each input: data_as_of,
+   sql_sha256, sha256 of its canonical rows JSON)`;
 3. `reuse` and a succeeded `assist.recipe_run` with the same fingerprint exists → return its rows
-   (`reused=True`, `as_of` of that run);
-4. otherwise insert `assist.recipe_run` (status `running`), compute, insert rows into the mart
-   with the standard columns, set status `succeeded` (or `failed` with the error), all through
-   `ASSIST_DSN` in one transaction for the rows;
-5. `data_as_of` of the run = the oldest input `data_as_of` (the result is only as fresh as its
-   stalest input); `business_as_of` likewise the oldest; `run_ids` = union of inputs' run ids.
+   read back from the mart (`reused=True`, `as_of` of that run); nothing is written;
+4. otherwise insert `assist.recipe_run` (status `running`, with `inputs`, `data_as_of`,
+   `business_as_of`, `run_ids`) and commit; a truncated input fails the run; compute; then in one
+   transaction insert the rows with the standard columns and set `succeeded`, `rows_written`,
+   `ended_at`. Any error rolls the rows back, sets `failed` with the error text and raises
+   `RecipeError`;
+5. `data_as_of` of the run = the oldest known input `data_as_of` (the result is only as fresh as
+   its stalest input; an input with no `data_as_of`, i.e. empty or missing source, is left out;
+   `None` when none is known); `business_as_of` likewise; `run_ids` = sorted union of the inputs'
+   run ids, the newest 500 kept;
+6. `MartResult.rows` holds at most `row_cap` rows (`truncated` set), `row_count` is the run's
+   total. Values read back equal fresh ones: numerics as `float`, dates and timestamps as ISO
+   (UTC).
+7. `analysis_id` is stored only when that analysis already exists (the workflow saves it last;
+   `analysis_source.recipe_run_id` is the link that always holds).
+
+`inputs` (jsonb) per input name: `name` (query), `params`, `row_count`, `truncated`,
+`analysed_at`, `data_as_of`, `business_as_of`, `sql_sha256`, `rows_sha256`, `missing_sources`.
 
 `triggered_by` is one of `ui`, `api`, `cli`, `airflow`, `agent`.
+
+`run_scheduled(*, query_runner, write_dsn, triggered_by="airflow"|"cli", now=None, names=None)`
+runs, with default params, every recipe whose schedule is due: `daily` when it has no succeeded
+run (default params hash) in the last 20 h, `weekly` in the last 6.5 days. A failure does not stop
+the others; each recipe gets an outcome `ran`, `reused`, `not_due` or `failed`.
 
 ### 5.3 Marts
 
@@ -251,19 +281,29 @@ A test compares each recipe's declared columns with the table in a migrated data
 
 ### 5.4 Initial recipes (ASSIST-04)
 
-| Recipe | Key | Columns (after the standard ones) | Inputs |
-|---|---|---|---|
-| `run_reliability_daily` | pipeline_id, day | runs, succeeded, failed, skipped, success_rate, p50_duration_s, p95_duration_s, rows_written, rows_quarantined | `run_list` |
-| `step_duration_profile` | pipeline_id, step | runs, p50_s, p95_s, max_s, share_of_run_pct | `step_durations` |
-| `quarantine_trend` | pipeline_id, entity, rule, day | rows, change_vs_prev_day_pct, share_of_entity_pct | `quarantine_by_rule` |
-| `freshness_sla` | pipeline_id, entity | last_success_at, lag_hours, sla_hours, breached | `freshness` |
-| `reconciliation_health` | pipeline_id, entity | runs_checked, mismatches, mismatch_rate, last_mismatch_run_id | `reconciliation` |
-| `account_balance_trend` | month_start | accounts, closing_balance_aed, mom_change_pct, avg_daily_balance_aed, credits_aed, debits_aed | `account_month` |
-| `complaint_trend` | product, month_start | complaints, timely_pct, mom_change_pct, rolling_3m_avg | `complaint_month` |
-| `bank_quarter_movers` | quarter, bank_name | assets_aed, assets_qoq_change_pct, rank_by_change | `bank_quarter` |
+| Recipe | Key | Columns (after the standard ones) | Inputs | Schedule |
+|---|---|---|---|---|
+| `run_reliability_daily` | pipeline_id, day | runs, succeeded, failed, skipped, success_rate, p50_duration_s, p95_duration_s, rows_written, rows_quarantined | `run_list` | daily |
+| `step_duration_profile` | pipeline_id, step | runs, p50_s, p95_s, max_s, share_of_run_pct | `step_durations` | daily |
+| `quarantine_trend` | pipeline_id, entity, rule, day | rows, change_vs_prev_day_pct, share_of_entity_pct | `quarantine_by_rule` | daily |
+| `freshness_sla` | pipeline_id, entity | last_success_at, lag_hours, sla_hours, breached | `freshness` | daily |
+| `reconciliation_health` | pipeline_id, entity | runs_checked, mismatches, mismatch_rate, last_mismatch_run_id | `reconciliation` | daily |
+| `account_balance_trend` | month_start | accounts, closing_balance_aed, mom_change_pct, avg_daily_balance_aed, credits_aed, debits_aed | `account_month` | daily |
+| `complaint_trend` | product, month_start | complaints, timely_pct, mom_change_pct, rolling_3m_avg | `complaint_month` | daily |
+| `bank_quarter_movers` | quarter, cert | cert, bank_name, assets_aed, assets_qoq_change_pct, rank_by_change | `bank_quarter` | weekly |
 
-Percentages are 0–100 rounded to 2 places; durations in seconds rounded to 1; money in AED
-rounded to 2. Rounding happens in the recipe, so the figure the answer cites is the stored one.
+Percentages (`*_pct`, `success_rate`, `mismatch_rate`) are 0–100 rounded to 2 places; durations
+in seconds rounded to 1; money in AED rounded to 2; hours and averages to 2. Rounding is half-up
+on the decimal reading and happens in the recipe, so the figure the answer cites is the stored
+one. Percentiles interpolate linearly between closest ranks (numpy's default). A ratio with a zero
+or missing denominator, and a change without a previous period, is `None`. Each recipe module's
+docstring states its exact rules (which runs count, what a gap means).
+
+`bank_quarter_movers` is keyed by `cert`, not `bank_name`: several FDIC banks share a name. It
+keeps the latest `quarters` (4) and, per quarter, the `top` (25) risers and fallers (`top=0`:
+all). `freshness_sla` uses `sla_hours` 26 with `sla_overrides` (`e1_p2_fdic`: 170). The business
+recipes (`account_balance_trend`, `complaint_trend`) read the whole history unless `since` /
+`until` are given, because business time (the Berka replay) can be far from wall-clock time.
 
 ## 6. Evidence: documents (S)
 
