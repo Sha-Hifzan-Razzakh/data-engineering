@@ -269,17 +269,20 @@ rounded to 2. Rounding happens in the recipe, so the figure the answer cites is 
 
 ### 6.1 Corpus
 
-From `configs/assist.yaml` (`corpus.include` / `exclude` globs, repo-relative):
+From `configs/assist.yaml` (`corpus.include` / `exclude` globs, repo-relative). The first group
+whose glob matches a file decides its kind, so the groups are listed narrow first:
 
 | source_kind | Globs |
 |---|---|
-| `guide` | `docs/guide/**/*.md`, `README.md` |
 | `runbook` | `docs/e1/runbooks/**/*.md` |
-| `spec` | `specs/**/pipeline.yaml`, `docs/**/SPEC*.md`, `docs/e1/**/*.md` |
-| `contract` | `e1/contracts/**/*.yaml` |
+| `guide` | `docs/guide/**/*.md`, `README.md` |
+| `contract` | `contracts/**/*.yaml`, `specs/**/contract.yaml` |
 | `dag` | `airflow/config/dags/*.yaml` |
+| `spec` | `specs/**/*.yaml` (pipeline, quality, code maps), `specs/**/*.md`, `docs/**/SPEC*.md`, `docs/e1/**/*.md` |
 
-Images and generated files are excluded.
+The data contracts live in `contracts/e1/*.odcs.yaml` (not `e1/contracts/`); rule ids such as
+`D01a` live in `specs/**/quality.yaml`, so all spec YAML is indexed. Images, hidden folders and
+files over 1 MB are excluded.
 
 ### 6.2 Parsing and chunking
 
@@ -294,18 +297,36 @@ Images and generated files are excluded.
 ### 6.3 Index and store
 
 * `PolicyVectorStore` → `DocStore`: one Qdrant collection per index fingerprint (embedding model,
-  dims, chunking, sparse encoder version), named dense + sparse vectors, IDF on sparse, chunks
-  written inactive → counted → activated, old versions of the file deactivated in the same call.
-* Payload per chunk: `doc_key` (path), `doc_version` (sha256 of the file), `source_kind`,
-  `section`, `commit_sha` (git `HEAD` at index time, when available), `indexed_at`, `is_active`.
-* `de-assist index` indexes changed files only (content hash); `--rebuild` starts a new collection.
+  dims, reader version, chunking, effective tokenizer, sparse encoder version), named dense +
+  sparse vectors, IDF on sparse, chunks written inactive → counted → activated, old versions of
+  the file deactivated in the same call (kept, inactive, for tracing old analyses). Points are
+  written with the Qdrant client directly (not LlamaIndex's `QdrantVectorStore`, which needs an
+  async client and cannot share one in-memory local store with a sync one).
+* The collection name searches use is an alias over a physical collection; `--rebuild` fills a
+  new physical collection and switches the alias only when every file succeeded.
+* Payload per chunk: `text`, `doc_key` (path), `doc_version` (sha256 of the file), `source_kind`,
+  `section`, `title`, `commit_sha` (git `HEAD` at index time, when available), `indexed_at`,
+  `is_active`, `chunk_index`, `token_count`, and the embedding provenance (`embed_*`,
+  `index_fingerprint`).
+* `de-assist index` indexes changed files only (content hash) and, on a full run, deactivates
+  documents whose file left the corpus; `--rebuild` starts a new collection.
+* Tokens are counted with tiktoken when its encoding file is available, else estimated from words
+  (the offline profile always estimates: no download in tests).
 
 ### 6.4 Retrieval
 
 `DocRetriever` (policy-intel `PolicyRetriever`): `hybrid` by default (dense + BM25 in parallel,
-RRF fusion), every stage kept for the trace; **routed** to sparse when the question holds an
-identifier: a table (`gold.fact_transaction`, `ctl.run`), a DAG id (`e1_berka_daily`), a pipeline
-id, a run id (`run 123`), a rule id. Optional reranker (off by default).
+RRF fusion), every stage kept for the trace; with `retrieval.route_identifiers` (default on) a
+question holding an identifier goes to sparse alone: a table (`gold.fact_transaction`, `ctl.run`),
+a DAG or pipeline id (`e1_berka_daily`, `e1_p1_core_banking`, `P1`), a run id (`run 123`), a rule
+id (`D01a`). Optional reranker (off by default). The BM25 tokenizer keeps such identifiers whole
+and also emits their parts.
+
+`de_assist.retrieval.search.DocIndex` is the `DocSearch`: `search(text, top_k, source_kinds)` →
+`DocChunk`s; `search_with_trace(...)` → `(chunks, trace)` with the dense / sparse / fused /
+reranked rankings, the routing and what the selector dropped; `last_search_trace()`;
+`index(paths=None, rebuild=False)` → `IndexReport`; `stats()` for `/health`. Built by
+`build_doc_index(config, settings, qdrant_client=None)`.
 
 ## 7. The answer engine
 
@@ -464,7 +485,12 @@ Environment (`.env.example`): `ASSIST_ENABLED`, `ASSIST_DSN`, `ASSIST_CONFIG`, `
 
 `configs/assist.yaml` profiles: `default` (OpenRouter LLM, OpenAI embeddings, Qdrant at
 `QDRANT_URL`) and `offline` (`HashEmbedding`, `EvidenceEchoLLM`, `RulePlanner`, Qdrant in-memory
-local mode); tests and CI use `offline`.
+local mode); tests and CI use `offline`. The file has `base` (shared sections: qdrant, retrieval,
+reranker, chunking, corpus, answer, planner, analytics) and `profiles.<name>` deep-merged over it;
+every value is also a built-in default, so a missing file still loads. `AssistConfig.config_hash()`
+is the sha256 of the resolved config (no secrets: keys are named by env var). `EvidenceEchoLLM`
+reads evidence rendered as `<evidence label="D1" ...>…</evidence>` blocks followed by
+`Question: …` and answers in the §7.2 JSON shape.
 
 Write access: create a role for `ASSIST_DSN` with `USAGE, CREATE` on `assist` and `analytics` and
 `SELECT, INSERT, UPDATE` on their tables, nothing else (the operations manual gets the GRANTs in
