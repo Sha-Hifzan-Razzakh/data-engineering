@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev,api]"
+      - run: pip install -e ".[dev,api,assist]"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
@@ -41,8 +41,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev,api]"
-      - run: pytest --cov=de_core --cov=e1 --cov-report=term-missing
+      - run: pip install -e ".[dev,api,assist]"
+      - run: pytest --cov=de_core --cov=e1 --cov=de_assist --cov-report=term-missing
 
   secrets:
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: inspector/package-lock.json
-      - run: pip install -e ".[dev,api]"
+      - run: pip install -e ".[dev,api,assist]"
       - name: Build the app
         working-directory: inspector
         run: npm ci && npm run build

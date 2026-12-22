@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_EXAMPLE = ROOT / ".env.example"
 
 #: Python packages whose code reads the environment (tests are scanned for direct reads only).
-CODE_DIRS = ("de_core", "e1", "streaming", "airflow", "migrations", "spark")
+CODE_DIRS = ("de_core", "e1", "de_assist", "streaming", "airflow", "migrations", "spark")
 #: Config files that take ``${NAME}`` / ``${NAME:-default}`` placeholders.
 CONFIG_GLOBS = (
     "docker-compose*.yml",
@@ -46,7 +46,8 @@ DIRECT = [
 ]
 #: Names held in constants or tuples and read through a mapping (``ENV_SALT = "E1_HASH_SALT"``,
 #: ``env.get("INSPECT_DSN")``): any string literal with one of the repo's prefixes.
-PREFIXED = re.compile(r"\"((?:E1|E1BANK|INSPECT|DUBAI_PULSE|KAFKA|RABBITMQ)_[A-Z0-9_]+)\"")
+_PREFIXES = "E1|E1BANK|INSPECT|DUBAI_PULSE|KAFKA|RABBITMQ|ASSIST|QDRANT|OPENROUTER|OPENAI"
+PREFIXED = re.compile(r"\"((?:" + _PREFIXES + r")_[A-Z0-9_]+)\"")
 PLACEHOLDER = re.compile(r"\$\{" + NAME)
 ENTRY = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=(.*)$")
 

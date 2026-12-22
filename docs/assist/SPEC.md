@@ -1,0 +1,510 @@
+# Assist: ask the pipelines, with timestamped answers
+
+Status: build spec for the `epic/assist` PRs (ASSIST-01 … ASSIST-08). Every PR in the epic codes
+against this file and `de_assist/types.py`. Where this file and the code disagree, fix one of them
+in the same PR; never leave them apart.
+
+## Contents
+
+1. What it does
+2. Design decisions
+3. Package layout and shared contracts
+4. Evidence: data queries (D)
+5. Evidence: analytics recipes and marts (M)
+6. Evidence: documents (S)
+7. The answer engine
+8. The LangGraph workflow
+9. The analysis store (`assist` schema)
+10. API (`/api/v1/assist`)
+11. Inspector pages
+12. CLI, Airflow, compose, configuration
+13. Tests and CI
+14. PR plan and file ownership
+15. What came from policy-intel
+
+---
+
+## 1. What it does
+
+A person asks a question about the E1 pipelines or their data ("how reliable was P1 this week?",
+"why did the complaints load quarantine rows on 18 Dec?", "how did AED balances move last
+quarter?"). The assistant answers from three kinds of evidence and stamps every answer with time:
+
+| Label | Kind | What it is | Where it comes from |
+|---|---|---|---|
+| `D1…` | query | raw rows: the unprocessed numbers | a **named, read-only SQL query** over `ctl.*`, `gold.*`, quarantine |
+| `M1…` | mart | processed, analysed rows | an **analytics recipe** (Python) whose output is kept in an `analytics.*` mart |
+| `S1…` | doc | passages from guides, runbooks, specs, contracts, DAG configs | hybrid search (dense + BM25) over the repo's docs in Qdrant |
+
+Every evidence item carries an `AsOf`:
+
+* `analysed_at`: when the read or the recipe ran (UTC);
+* `data_as_of`: when the data it read was last written (the `ended_at` of the run that wrote it,
+  or `max(_updated_at)`);
+* `business_as_of`: the latest business time the data covers (replay clock, last `month_start`,
+  last `quarter`), when that differs from wall-clock time;
+* `run_ids`: the `ctl.run` ids the rows come from, so the Inspector can link both ways.
+
+Every answer is saved as an **analysis** (`assist.analysis`) with its question, plan, evidence,
+answer, checks, model, cost and the time it ran. Analyses can be listed by date, opened later
+("what did we know on 18 Dec?"), re-run, and compared with the re-run.
+
+Rules that never bend:
+
+1. **No number comes from the model.** Every figure in an answer must appear in a cited D or M
+   row (or, for counts like "3 steps", in a cited S passage). Arithmetic is done by recipes, in
+   code. A claim with a figure the evidence does not hold is flagged (§7.4).
+2. **Reads are read-only.** Queries run in a read-only transaction with a 10 s statement timeout
+   through the Inspector's connection (`INSPECT_DSN`). Only recipe runs and the analysis store
+   write, through `ASSIST_DSN`, whose role may write only to `assist.*` and `analytics.*`.
+3. **PII stays masked.** Columns flagged `ctl.column_map.is_pii` are masked in every D, M and
+   stored row unless `INSPECT_SHOW_PII=true` (same rule as the Inspector, `de_core.inspect.pii`).
+4. **Abstain rather than guess.** No evidence that qualifies → `no_answer` without an LLM call.
+
+## 2. Design decisions
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | Qdrant for documents, Postgres for everything else | Reuses policy-intel's tested store (named dense + sparse vectors, BM25 with IDF in Qdrant, version switching); the warehouse stays the single source for numbers |
+| D2 | LLM through OpenRouter (OpenAI-compatible), embeddings through OpenAI `text-embedding-3-small` | Same providers and budget as policy-intel; both behind LlamaIndex so the config picks them |
+| D3 | A fixed catalog of named queries, no free text-to-SQL | Safe (read-only, reviewed SQL), testable, and the planner picks by name + params; free SQL can be added later behind a flag |
+| D4 | LlamaIndex for retrieval and generation, LangGraph for the workflow | Matches policy-intel (`rag_core`, `rag_chat`), so the code ports with small changes |
+| D5 | Recipes are pure Python functions over query results | Deterministic, unit-testable without a database; the runner does all I/O |
+| D6 | Mart rows are append-only per recipe run | History by `analysed_at` comes free; "latest" is a query, not an overwrite |
+| D7 | Reuse a recipe result when its inputs have not changed | The fingerprint (recipe, version, params, each input's `data_as_of` and row hash) decides; re-running unchanged data writes nothing |
+| D8 | Offline fakes for every provider | CI and unit tests need no API key and no network: `HashEmbedding`, `EvidenceEchoLLM`, a rule-based planner |
+| D9 | `de_assist` is its own top-level package with its own extra (`assist`) | The engine (`de_core`) and the Inspector keep working without LlamaIndex/LangGraph installed |
+| D10 | All epic PRs target `epic/assist` | No stacked branches; one final PR takes the epic to `main` |
+
+## 3. Package layout and shared contracts
+
+```
+de_assist/
+  __init__.py            version
+  types.py               shared dataclasses and protocols (ASSIST-01; every PR codes against it)
+  settings.py            environment (ASSIST-01)
+  config.py              configs/assist.yaml -> AssistConfig (ASSIST-02)
+  providers/             embeddings, llms, rerankers, fakes (ASSIST-02)
+  store/                 qdrant.py, sparse.py, fusion.py (ASSIST-02)
+  retrieval/             retriever.py, postprocessors.py (ASSIST-02)
+  ingestion/             reader.py (md / yaml / sql), section_parser.py, indexer.py, corpus.py (ASSIST-02)
+  data/                  catalog.py (named queries), executor.py, asof.py, masking.py (ASSIST-03)
+  analytics/             recipe.py (decorator + registry), runner.py, marts.py,
+                         recipes/*.py (ASSIST-04)
+  answer/                engine.py, prompts.py, citations.py, figures.py, conversation.py,
+                         trace.py (ASSIST-05)
+  graph/                 state.py, planner.py, workflow.py (ASSIST-06)
+  db/                    store.py (analysis store over the assist schema) (ASSIST-06)
+  api.py                 FastAPI router mounted by the Inspector (ASSIST-06)
+  cli.py                 de-assist (ASSIST-01 stub, filled in ASSIST-08)
+configs/assist.yaml      providers, Qdrant, retrieval, corpus globs, profiles (ASSIST-02)
+migrations/versions/0005_assist.py            assist + analytics schemas, store tables (ASSIST-01)
+migrations/versions/0006_analytics_marts.py   one table per recipe (ASSIST-04)
+inspector/src/pages/assist/*                  Ask, Analyses, Analysis, Analytics (ASSIST-07)
+```
+
+`de_assist/types.py` (ASSIST-01) defines, and nothing else redefines:
+
+* `AsOf(analysed_at, data_as_of, business_as_of, run_ids)`
+* `QuerySpec`, `QueryResult`: a named query and one execution of it
+* `RecipeSpec`, `MartResult`: a recipe and one (possibly reused) run of it
+* `DocChunk`: one retrieved passage
+* `Evidence(label, kind, query | mart | doc)`, with `as_of()`
+* `PlanStep(kind, name, params, reason)`: one step the planner chose
+* `Claim`, `Answer`, `AnswerStatus`: what the answer engine returns
+* `Turn`: one earlier message of a conversation
+* Protocols: `QueryRunner`, `RecipeRunner`, `DocSearch`, `Planner`, `Answerer`
+
+Values inside `rows` are JSON-safe (`de_core.inspect.db.jsonable`): `Decimal` → `float`,
+dates → ISO strings. Timestamps on the dataclasses are timezone-aware UTC `datetime`s.
+
+## 4. Evidence: data queries (D)
+
+### 4.1 The catalog
+
+`de_assist/data/catalog.py` holds one `QuerySpec` per query; the SQL lives next to it in
+`de_assist/data/sql/<name>.sql` (psycopg `%(param)s` placeholders, a single `SELECT`, no
+semicolons, no DDL/DML; a test parses every file and refuses anything else). Each spec has:
+
+| Field | Meaning |
+|---|---|
+| `name` | stable id the planner uses (`run_summary`) |
+| `description` | one or two sentences the planner reads: what it answers, its grain |
+| `params` | a pydantic model; common fields `pipeline_id`, `entity`, `since`, `until`, `as_of`, `limit` |
+| `columns` | output columns, in order |
+| `sources` | tables read (`ctl.run`, `gold.agg_complaint_month`) |
+| `grain` | "one row per pipeline per day" |
+| `as_of_sql` | file computing `data_as_of`, `business_as_of`, `run_ids` for the same params |
+| `pii` | `(pipeline_id, entity)` pairs whose `is_pii` columns to mask, or none |
+
+Time windows default to the last 7 days ending now; `as_of` (optional, any query with run history)
+restricts reads to `started_at <= as_of` / `_updated_at <= as_of` so a question can be asked about
+the past. SCD2 tables (P5 golden records) read the version valid at `as_of`.
+
+### 4.2 Initial queries (ASSIST-03)
+
+| Name | Grain | Reads |
+|---|---|---|
+| `pipelines_status` | pipeline | `ctl.pipeline`, last `ctl.run` per pipeline |
+| `run_list` | run | `ctl.run` (filters: pipeline, status, window) |
+| `run_summary` | pipeline × status | `ctl.run` counts, rows read/written/quarantined, durations |
+| `failed_steps` | failed step | `ctl.step_log` joined to `ctl.run` (message, return code) |
+| `step_durations` | run × step | `ctl.step_log` durations |
+| `quarantine_by_rule` | entity × rule × day | engine-layout quarantine tables listed in `ctl.pipeline_entity` (`failed_rules` unnested) |
+| `quarantine_sample` | quarantined row | first N rows of one quarantine table, PII masked |
+| `freshness` | pipeline × entity | `ctl.watermark`, last succeeded run per entity |
+| `reconciliation` | run × entity × layer | `ctl.reconciliation` (mismatches first) |
+| `observation_breaches` | run × entity × metric | `ctl.observation` where `breached` |
+| `account_month` | month | `gold.agg_account_month` totals (never per account) |
+| `complaint_month` | product × month | `gold.agg_complaint_month` |
+| `bank_quarter` | bank × quarter | `gold.bank_quarter` |
+| `dubai_mortgage_month` | area × month | `gold.agg_dubai_mortgage_month` |
+| `match_metrics` | match run | `ctl.match_metrics` (P5) |
+
+A query whose source table does not exist (a pipeline not deployed) returns an empty result with
+`missing_sources` set; it is not an error.
+
+### 4.3 Execution
+
+`executor.run_query(conn, name, params, *, max_rows=500) -> QueryResult`:
+
+1. validate params with the spec's model (unknown names → `UnknownQuery`; bad params →
+   `QueryParamsError`);
+2. run inside `de_core.inspect.db.read_only(conn)` with the 10 s timeout;
+3. mask PII columns; convert values with `jsonable`;
+4. run `as_of_sql` for `data_as_of`, `business_as_of`, `run_ids`; `analysed_at` = the time the
+   query started;
+5. return at most `max_rows` rows (`row_count` keeps the full count, `truncated` is set).
+
+`sql_sha256` is the sha256 of the SQL file, so a stored analysis records exactly what ran.
+
+## 5. Evidence: analytics recipes and marts (M)
+
+### 5.1 A recipe
+
+```python
+from de_assist.analytics.recipe import recipe
+
+
+class Params(RecipeParams):  # pydantic; fields have defaults
+    days: int = 30
+
+
+@recipe(
+    name="run_reliability_daily",
+    version="1",
+    mart="analytics.run_reliability_daily",
+    inputs={"runs": ("run_list", lambda p: {"since_days": p.days, "limit": 10000})},
+    key=("pipeline_id", "day"),
+    schedule="daily",  # or None: run only on demand
+    description="Success rate and p50/p95 duration per pipeline per day.",
+)
+def run_reliability_daily(
+    inputs: Mapping[str, QueryResult], params: Params
+) -> list[dict[str, Any]]: ...  # pure: no I/O, no clock, no randomness
+```
+
+* Inputs are named queries (§4); the runner fetches them, the function only computes.
+* The function returns rows as dicts whose keys are exactly the mart's recipe columns.
+* `version` changes whenever the computation changes; old rows keep their version.
+
+### 5.2 The runner
+
+`runner.run_recipe(name, params, *, triggered_by, analysis_id=None, reuse=True) -> MartResult`:
+
+1. fetch every input through the query executor (read-only connection);
+2. `fingerprint = sha256(name, version, params_json, for each input: data_as_of, sql_sha256,
+   sha256 of its rows)`;
+3. `reuse` and a succeeded `assist.recipe_run` with the same fingerprint exists → return its rows
+   (`reused=True`, `as_of` of that run);
+4. otherwise insert `assist.recipe_run` (status `running`), compute, insert rows into the mart
+   with the standard columns, set status `succeeded` (or `failed` with the error), all through
+   `ASSIST_DSN` in one transaction for the rows;
+5. `data_as_of` of the run = the oldest input `data_as_of` (the result is only as fresh as its
+   stalest input); `business_as_of` likewise the oldest; `run_ids` = union of inputs' run ids.
+
+`triggered_by` is one of `ui`, `api`, `cli`, `airflow`, `agent`.
+
+### 5.3 Marts
+
+One table per recipe in schema `analytics`, created by migration 0006 (ASSIST-04). Standard
+columns first, then the recipe's columns:
+
+```sql
+recipe_run_id   bigint      NOT NULL REFERENCES assist.recipe_run ON DELETE CASCADE,
+analysed_at     timestamptz NOT NULL,
+data_as_of      timestamptz,
+business_as_of  timestamptz,
+recipe_version  text        NOT NULL,
+params_hash     char(64)    NOT NULL,
+<recipe columns>,
+PRIMARY KEY (recipe_run_id, <key columns>)
+```
+
+A test compares each recipe's declared columns with the table in a migrated database.
+"Latest result" = rows of the newest succeeded `recipe_run` for that recipe and params hash.
+
+### 5.4 Initial recipes (ASSIST-04)
+
+| Recipe | Key | Columns (after the standard ones) | Inputs |
+|---|---|---|---|
+| `run_reliability_daily` | pipeline_id, day | runs, succeeded, failed, skipped, success_rate, p50_duration_s, p95_duration_s, rows_written, rows_quarantined | `run_list` |
+| `step_duration_profile` | pipeline_id, step | runs, p50_s, p95_s, max_s, share_of_run_pct | `step_durations` |
+| `quarantine_trend` | pipeline_id, entity, rule, day | rows, change_vs_prev_day_pct, share_of_entity_pct | `quarantine_by_rule` |
+| `freshness_sla` | pipeline_id, entity | last_success_at, lag_hours, sla_hours, breached | `freshness` |
+| `reconciliation_health` | pipeline_id, entity | runs_checked, mismatches, mismatch_rate, last_mismatch_run_id | `reconciliation` |
+| `account_balance_trend` | month_start | accounts, closing_balance_aed, mom_change_pct, avg_daily_balance_aed, credits_aed, debits_aed | `account_month` |
+| `complaint_trend` | product, month_start | complaints, timely_pct, mom_change_pct, rolling_3m_avg | `complaint_month` |
+| `bank_quarter_movers` | quarter, bank_name | assets_aed, assets_qoq_change_pct, rank_by_change | `bank_quarter` |
+
+Percentages are 0–100 rounded to 2 places; durations in seconds rounded to 1; money in AED
+rounded to 2. Rounding happens in the recipe, so the figure the answer cites is the stored one.
+
+## 6. Evidence: documents (S)
+
+### 6.1 Corpus
+
+From `configs/assist.yaml` (`corpus.include` / `exclude` globs, repo-relative):
+
+| source_kind | Globs |
+|---|---|
+| `guide` | `docs/guide/**/*.md`, `README.md` |
+| `runbook` | `docs/e1/runbooks/**/*.md` |
+| `spec` | `specs/**/pipeline.yaml`, `docs/**/SPEC*.md`, `docs/e1/**/*.md` |
+| `contract` | `e1/contracts/**/*.yaml` |
+| `dag` | `airflow/config/dags/*.yaml` |
+
+Images and generated files are excluded.
+
+### 6.2 Parsing and chunking
+
+* Markdown: a block per heading / paragraph / table / code fence; the section path is the heading
+  trail ("Getting started › 3. Start Postgres"). Tables are split by rows with the header row
+  repeated (policy-intel rule 3), so a column is never separated from its label.
+* YAML: one block per top-level key; a list of mappings (entities, columns, rules) one block per
+  item, section path = key trail (`entities › transaction › columns`).
+* Chunking: `SectionAwareNodeParser` from policy-intel (heading starts a chunk, token budget,
+  overlap within a section, tiny sections carried forward).
+
+### 6.3 Index and store
+
+* `PolicyVectorStore` → `DocStore`: one Qdrant collection per index fingerprint (embedding model,
+  dims, chunking, sparse encoder version), named dense + sparse vectors, IDF on sparse, chunks
+  written inactive → counted → activated, old versions of the file deactivated in the same call.
+* Payload per chunk: `doc_key` (path), `doc_version` (sha256 of the file), `source_kind`,
+  `section`, `commit_sha` (git `HEAD` at index time, when available), `indexed_at`, `is_active`.
+* `de-assist index` indexes changed files only (content hash); `--rebuild` starts a new collection.
+
+### 6.4 Retrieval
+
+`DocRetriever` (policy-intel `PolicyRetriever`): `hybrid` by default (dense + BM25 in parallel,
+RRF fusion), every stage kept for the trace; **routed** to sparse when the question holds an
+identifier: a table (`gold.fact_transaction`, `ctl.run`), a DAG id (`e1_berka_daily`), a pipeline
+id, a run id (`run 123`), a rule id. Optional reranker (off by default).
+
+## 7. The answer engine
+
+### 7.1 Evidence block
+
+Evidence is labelled in order D1…, M1…, S1… and rendered for the prompt:
+
+* D / M: name, params, `analysed_at`, `data_as_of`, `business_as_of`, then the rows as a compact
+  pipe table (at most 50 rows per item in the prompt; the stored analysis keeps up to 500);
+* S: document, section, text.
+
+### 7.2 Output
+
+The prompt (versioned in `answer/prompts.py`, `answer.v1`) asks for JSON:
+
+```json
+{"status": "answered | partial | no_answer",
+ "answer": "short answer with [D1] style labels",
+ "claims": [{"text": "...", "sources": ["D1", "M2"]}]}
+```
+
+### 7.3 Citation validation (policy-intel `citations.py`)
+
+Unknown labels are removed; a claim left without sources is dropped; with no valid claim the
+status becomes `no_answer`. Sources shown to the user are built from the evidence, never from
+model text.
+
+### 7.4 Figure check (`answer/figures.py`)
+
+For every claim, every number it prints (integers, decimals, percentages, money; thousands
+separators and `%` normalised; dates excluded) must equal a value in one of the claim's cited
+D/M rows (after rounding to the cell's precision) or appear in a cited S passage. A claim that
+fails is kept, marked `issues=["unsupported_figure:<n>"]`, and the answer status becomes
+`flagged`. The checks block of the trace lists every figure and where it was found.
+
+### 7.5 Trace
+
+One JSON document per answer (policy-intel `trace.py`, "full" form): question, standalone
+question, plan, every evidence item with its `AsOf`, retrieval stages (dense / sparse / fused
+rankings), the rendered prompt and its sha256, the raw model output, validation and figure
+checks, usage (tokens, cost), timings per node.
+
+## 8. The LangGraph workflow
+
+```
+condense ─► plan ─► gather ─► analyse ─► answer ─► check ─► save ─► END
+                       │                                      ▲
+                       └──────── nothing qualified ──────────┘ (status no_answer, no LLM call)
+```
+
+| Node | Does |
+|---|---|
+| `condense` | follow-up → standalone question (policy-intel `conversation.condense`; skipped with no history) |
+| `plan` | LLM (`plan.v1`, JSON) picks up to 6 steps from the query catalog, the recipe catalog and doc searches, with params; every step validated against its spec; invalid steps dropped with a reason. `RulePlanner` (keywords → steps) is the offline fake and the fallback when the LLM fails |
+| `gather` | runs query steps (D) and doc searches (S) concurrently (`asyncio.to_thread` for the DB) |
+| `analyse` | runs recipe steps (M): reuse when the fingerprint matches, else run, `triggered_by="agent"`; skipped when `allow_recipe_runs` is false and no stored result exists |
+| `answer` | the answer engine (§7) |
+| `check` | figure check (§7.4) |
+| `save` | writes `assist.analysis` + `assist.analysis_source` (+ conversation messages) |
+
+State (`graph/state.py`): question, conversation_id, history, as_of, allow_recipe_runs, plan,
+evidence, answer, checks, timings, errors, analysis_id. The graph is compiled once per process;
+the checkpointer is in-memory (conversations are persisted by the store, not the checkpointer).
+
+## 9. The analysis store (`assist` schema)
+
+Migration 0005 (ASSIST-01) creates schemas `assist` and `analytics` and:
+
+```sql
+assist.conversation  (conversation_id uuid PK, title text, created_at, updated_at)
+assist.message       (conversation_id, seq, role user|assistant, text, analysis_id NULL, created_at; PK (conversation_id, seq))
+assist.analysis      (analysis_id uuid PK, conversation_id NULL, question, standalone_question,
+                      status answered|partial|no_answer|flagged|error, answer jsonb, plan jsonb,
+                      checks jsonb, trace jsonb, requested_as_of timestamptz NULL,
+                      analysed_at timestamptz, data_as_of_min, data_as_of_max, business_as_of_max,
+                      model, prompt_version, config_hash, latency_ms, tokens_in, tokens_out,
+                      cost_usd numeric(10,6), rerun_of uuid NULL REFERENCES assist.analysis, error text)
+assist.analysis_source (analysis_id, label, kind query|mart|doc, name, params jsonb,
+                      columns text[], rows jsonb, row_count, truncated, analysed_at, data_as_of,
+                      business_as_of, run_ids bigint[], recipe_run_id NULL, doc_key, doc_version,
+                      section, commit_sha, text; PK (analysis_id, label))
+assist.recipe_run    (recipe_run_id bigint identity PK, recipe, version, params jsonb, params_hash,
+                      fingerprint char(64), status running|succeeded|failed, triggered_by,
+                      analysis_id NULL, started_at, ended_at, analysed_at, data_as_of,
+                      business_as_of, run_ids bigint[], inputs jsonb, rows_written, error)
+```
+
+Indexes: `analysis(analysed_at DESC)`, GIN on `analysis_source(run_ids)` (runs → analyses),
+`recipe_run(recipe, params_hash, started_at DESC)`, `recipe_run(fingerprint) WHERE status='succeeded'`.
+
+Re-run: a new analysis with `rerun_of` set. Compare: per label, `data_as_of` then vs now, and for
+D/M rows a cell-level diff on the key columns (added / removed / changed rows, with old → new).
+
+## 10. API (`/api/v1/assist`)
+
+Mounted into the Inspector app by `de_core.inspect.api.create_app` when `de_assist` imports and
+`ASSIST_ENABLED` is true; same error envelope and `X-API-Key` rule as `/api/v1/inspect`.
+
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/health` | | Qdrant, index (collection, chunks, last indexed), LLM configured, store reachable |
+| POST | `/ask` | `{question, conversation_id?, as_of?, allow_recipe_runs?: true}` | analysis (§9 shape, sources inline) |
+| GET | `/analyses` | `q, status, pipeline_id, run_id, from, to, page, page_size` | paged list (id, question, status, analysed_at, data_as_of range) |
+| GET | `/analyses/{id}` | | analysis with sources, trace |
+| POST | `/analyses/{id}/rerun` | | new analysis |
+| GET | `/analyses/{id}/compare/{other}` | | per-source diff |
+| GET | `/conversations/{id}` | | messages with analysis ids |
+| GET | `/queries` | | catalog (name, description, params JSON schema, columns, sources) |
+| POST | `/queries/{name}/run` | params | `QueryResult` (raw numbers, no LLM) |
+| GET | `/recipes` | | catalog + latest run per recipe |
+| POST | `/recipes/{name}/run` | `{params, reuse?: true}` | `MartResult` (`triggered_by="ui"` from the page, `"api"` otherwise via header `X-Assist-Caller`) |
+| GET | `/recipes/{name}/runs` | `page` | recipe runs, newest first |
+| GET | `/marts/{recipe}` | `recipe_run_id` (default: latest), `page` | mart rows of one run |
+
+`run_id` filter on `/analyses` uses `analysis_source.run_ids`; the Run report page calls it.
+
+## 11. Inspector pages (ASSIST-07)
+
+New nav group **Assist**:
+
+* **Ask** (`/ask`): question box, `as of` picker, "allow recipe runs" toggle; the answer with
+  `[D1]` chips; each source as a card: D/M rows as a small table (and a line/bar chart when the
+  rows have a date/month column), S as a quoted passage with a link; every card shows
+  `analysed_at`, `data_as_of`, `business_as_of` and run links. Follow-up questions continue the
+  conversation.
+* **Analyses** (`/analyses`): list with filters (text, status, pipeline, date range); row →
+  report.
+* **Analysis** (`/analyses/:id`): answer, sources, plan, checks (figures and where each was
+  found), trace stages, usage; buttons **Re-run** and **Compare** (with its re-runs).
+* **Analytics** (`/analytics`, `/analytics/:recipe`): recipe catalog with last run, schedule,
+  freshness; a recipe page with params form, **Run** button, run history, and the mart rows of the
+  chosen run (history picker by `analysed_at`) with a chart.
+* Run report: an "Analyses citing this run" panel.
+
+## 12. CLI, Airflow, compose, configuration
+
+`de-assist` (Typer):
+
+| Command | Does |
+|---|---|
+| `index [--rebuild] [--dry-run]` | index the corpus |
+| `ask "question" [--as-of T] [--no-recipe-runs] [--json]` | one analysis, printed |
+| `queries list` / `queries run NAME [--param k=v]...` | the catalog / raw numbers |
+| `recipes list` / `recipe run NAME [--param k=v]... [--no-reuse]` / `recipe run --scheduled` | recipes |
+| `analyses list [--since]` / `analyses show ID` | stored analyses |
+
+Airflow: `airflow/config/dags/e1_analytics_daily.yaml` runs `recipe run --scheduled`
+(`triggered_by="airflow"`) after the P1 and P2 daily DAGs.
+
+Compose: `docker-compose.assist.yml` overlay adds `qdrant` (port 6333, volume `qdrantdata`) and
+the assist variables for the `inspector` service.
+
+Environment (`.env.example`): `ASSIST_ENABLED`, `ASSIST_DSN`, `ASSIST_CONFIG`, `QDRANT_URL`,
+`QDRANT_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ASSIST_PROFILE` (`default` |
+`offline`).
+
+`configs/assist.yaml` profiles: `default` (OpenRouter LLM, OpenAI embeddings, Qdrant at
+`QDRANT_URL`) and `offline` (`HashEmbedding`, `EvidenceEchoLLM`, `RulePlanner`, Qdrant in-memory
+local mode); tests and CI use `offline`.
+
+Write access: create a role for `ASSIST_DSN` with `USAGE, CREATE` on `assist` and `analytics` and
+`SELECT, INSERT, UPDATE` on their tables, nothing else (the operations manual gets the GRANTs in
+ASSIST-08).
+
+## 13. Tests and CI
+
+* Unit tests per module under `tests/assist/`, offline profile, no network.
+* Database tests use the `pg_dsn` fixture (temporary Postgres), `engine db upgrade`, and the
+  Inspector demo data builder (`de_core.inspect.demo`) for realistic `ctl`/`gold` rows.
+* Qdrant tests use `QdrantClient(location=":memory:")`; where local mode lacks a feature the
+  test is marked `qdrant_server` and runs in the CI `assist` job against a `qdrant/qdrant`
+  service container.
+* CI: `pip install -e ".[dev,api,assist]"` in lint and tests jobs; coverage adds `de_assist`;
+  mypy strict covers `de_assist`.
+
+## 14. PR plan and file ownership
+
+All PRs target `epic/assist`. A PR touches only the files it owns; shared files are pre-set in
+ASSIST-01 so parallel PRs never edit the same lines.
+
+| PR | Wave | Owns |
+|---|---|---|
+| ASSIST-01 Spec + scaffolding | 0 | this file, `de_assist/{__init__,types,settings,cli}.py`, migration 0005, `pyproject.toml`, `.env.example`, CI install lines |
+| ASSIST-02 Retrieval core | 1 | `config.py`, `configs/assist.yaml`, `providers/`, `store/`, `retrieval/`, `ingestion/`, `tests/assist/retrieval/` |
+| ASSIST-03 Data queries | 1 | `data/`, `tests/assist/data/` |
+| ASSIST-04 Recipes + marts | 1 | `analytics/`, migration 0006, `tests/assist/analytics/` |
+| ASSIST-05 Answer engine | 2 | `answer/`, `tests/assist/answer/` |
+| ASSIST-06 Workflow, store, API | 2 | `graph/`, `db/`, `api.py`, the mount in `de_core/inspect/api.py`, `tests/assist/graph/`, `tests/assist/api/` |
+| ASSIST-07 Inspector pages | 3 | `inspector/src/pages/assist/`, nav entries, Run report panel, `inspector/src/api/assist.ts` |
+| ASSIST-08 Running it | 3 | `cli.py` (full), `docker-compose.assist.yml`, the DAG yaml, Makefile targets, CI `assist` job, `docs/guide/assist-user-guide.md`, operations manual section |
+
+## 15. What came from policy-intel
+
+| Here | From policy-intel | Changed |
+|---|---|---|
+| `store/qdrant.py`, `store/sparse.py`, `store/fusion.py` | `rag_core/store/*` | policy payload fields (publisher, audiences, source_scope) removed; `source_kind`, `commit_sha` added |
+| `retrieval/retriever.py`, `postprocessors.py` | `rag_core/retrieval/*` | code routing matches tables, DAG ids, run ids, rule ids |
+| `ingestion/section_parser.py`, `indexer.py`, `reader.py` | `rag_core/ingestion/*` | Markdown and YAML readers replace PDF/DOCX extraction; corrections files dropped |
+| `providers/*` | `rag_core/providers/*` | as is (OpenRouter via OpenAI-like) |
+| `answer/citations.py`, `answer/engine.py` | `rag_core/generation/citations.py`, `query_engine.py` | authority, facts, journeys removed; D/M/S labels; ~400 lines instead of ~930 |
+| `answer/figures.py` | `rag_core/trace.py` (`_figures`, `output_checks`) | checks against table cells, not only text |
+| `answer/trace.py`, `answer/conversation.py` | `rag_core/trace.py`, `generation/conversation.py` | `AsOf` on every evidence block |
+| `graph/workflow.py`, `db/store.py` | `rag_chat/graph.py`, `rag_chat/store.py` | plan / gather / analyse nodes added; Postgres `assist` schema instead of the lab store |
+
+Not brought: PDF/OCR/vision extraction, web crawl, authority/conflicts/departments/journeys,
+fact sheets, approvals, ratings, refinements, `rag_agents`, `rag_lab`, the Streamlit console,
+identity/rate-limit middleware, the hash-chained audit log.
