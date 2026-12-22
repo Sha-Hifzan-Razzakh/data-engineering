@@ -13,7 +13,7 @@ command, the `/api/v1/assist` routes the Pipeline Inspector mounts when `ASSIST_
 and the Assist pages in the Inspector app. The scheduled recipes also run from Airflow
 (`e1_analytics_daily`). This guide shows how to set it up with both profiles, index the docs, ask
 questions (now and about the past), read raw numbers and marts, run recipes on demand and on a
-schedule, what each page is for, every API route and CLI command, how numbers are checked, and
+schedule, what each page is for (with screenshots), every API route and CLI command, how numbers are checked, and
 what to do when something goes wrong.
 
 The design, with every response shape, is [docs/assist/SPEC.md](../assist/SPEC.md). Operations
@@ -559,11 +559,27 @@ With `ASSIST_ENABLED=true` the Inspector app shows a nav group **Assist** (the a
 | Page | Route | What it is for |
 |---|---|---|
 | Ask | `/ask` | A question box with an "as of" picker and an "allow recipe runs" toggle. The answer shows `[D1]` chips; each source is a card: D and M rows as a small table (with a line or bar chart when the rows have a date or month column), S as a quoted passage with a link to the file. Every card shows `analysed_at`, `data_as_of`, `business_as_of` and links to its runs. A follow-up continues the conversation |
-| Analyses | `/analyses` | Every stored analysis, newest first, filtered by text, status, pipeline and date range; a row opens its report |
-| Analysis | `/analyses/:id` | One analysis: answer, sources, the plan, the checks (each figure and where it was found), the trace stages and usage. **Re-run** asks the same plan again now; **Compare** diffs it with a re-run, source by source |
+| Analyses | `/analyses` | Every stored analysis, newest first, filtered by text, status, pipeline, run and date range; a row opens its report |
+| Analysis | `/analyses/:id` | One analysis: answer, sources, the plan, the checks (each figure and where it was found), the trace stages and usage. **Re-run** asks the same plan again now; **Compare** opens the diff with a re-run |
+| Compare analyses | `/analyses/:id/compare/:other` | Two analyses side by side: answer and status changes, each source matched by kind, name and params (without the moving window), its as-of then and now, and added, removed and changed rows with the changed cells highlighted |
 | Analytics | `/analytics` | The recipe catalog with each recipe's last run, schedule and freshness |
 | Recipe | `/analytics/:recipe` | A params form and **Run** button, the run history, and the mart rows of the chosen run (pick by `analysed_at`) with a chart |
+| Raw numbers | `/analytics/queries` | The named query catalog: pick a query, fill its params, run it for the unprocessed rows and their as-of stamps (no planner, no model) |
 | Run report panel | `/runs/:run_id` | "Analyses citing this run": every analysis whose sources include the run (`GET /analyses?run_id=`) |
+
+![Ask page: the answer with its labelled sources, each with analysed_at, data_as_of and business_as_of](images/assist_ask.png)
+
+![Analyses page: stored analyses with their time stamps and filters](images/assist_analyses.png)
+
+![Analysis page: answer, sources, plan, checks and trace of one stored analysis](images/assist_analysis.png)
+
+![Compare page: an analysis and its re-run, source by source, with changed cells](images/assist_compare.png)
+
+![Analytics page: the recipe catalog with last run, schedule and freshness](images/assist_analytics.png)
+
+![Recipe page: params form, run history and the mart rows of the chosen run](images/assist_recipe.png)
+
+![Raw numbers page: one named query run with its rows and as-of stamps](images/assist_queries.png)
 
 When assist could not start (a missing key, Qdrant down), the rest of the Inspector keeps working
 and the assist pages show the 503 `UNAVAILABLE` message with its reason.
