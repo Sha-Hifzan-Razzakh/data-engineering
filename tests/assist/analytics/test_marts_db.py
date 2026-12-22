@@ -318,7 +318,7 @@ def _scratch_recipe(
         name=name,
         version="1",
         mart=mart,
-        inputs={"runs": ("run_list", lambda p: p.query_params())},
+        inputs={"runs": ("run_list", lambda p, at: p.query_params())},
         key=(columns[0], columns[1]),
         columns=columns,
         description="test",

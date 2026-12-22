@@ -35,7 +35,7 @@ class Params(HistoryParams):
     name="account_balance_trend",
     version="1",
     mart="analytics.account_balance_trend",
-    inputs={"months": ("account_month", lambda p: p.history_params())},
+    inputs={"months": ("account_month", lambda p, at: p.history_params())},
     key=("month_start",),
     columns=COLUMNS,
     schedule="daily",

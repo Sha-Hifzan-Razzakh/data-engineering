@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
-from de_assist.analytics.recipe import get
-from tests.assist.analytics.fakes import result
+import pytest
+
+from de_assist.analytics.recipe import RecipeParamsError, get
+from de_assist.analytics.recipes.bank_quarter_movers import quarter_start
+from tests.assist.analytics.fakes import NOW, result
 
 P1, P2 = "e1_p1_core_banking", "e1_p2_fdic"
 
@@ -400,11 +403,13 @@ def test_account_balance_trend_crosses_the_year() -> None:
 
 
 def test_business_recipes_read_the_whole_history_by_default() -> None:
-    r = get("account_balance_trend")
-    (_, qp) = r.input_params(r.parse_params({}))["months"]
-    assert qp["since"].startswith("1900-01-01")
-    (_, qp) = r.input_params(r.parse_params({"since": "2026-01-01T00:00:00Z"}))["months"]
-    assert qp["since"] == "2026-01-01T00:00:00+00:00"
+    for name in ("account_balance_trend", "complaint_trend"):
+        r = get(name)
+        ((_, qp),) = r.input_params(r.parse_params({}), NOW).values()
+        assert qp == {"limit": 50000}, name  # no days: the gold queries ignore it
+        p = r.parse_params({"since": "2026-01-01", "until": "2026-06-01"})
+        ((_, qp),) = r.input_params(p, NOW).values()
+        assert qp == {"since": "2026-01-01", "until": "2026-06-01", "limit": 50000}, name
 
 
 # --- complaint_trend ------------------------------------------------------------------------------
@@ -492,3 +497,79 @@ def test_bank_quarter_movers_keeps_the_latest_quarters() -> None:
     rows = [_bank(q, 1, 1.0) for q in ("2025Q3", "2025Q4", "2026Q1", "2026Q2", "2026Q3")]
     out = run("bank_quarter_movers", rows, quarters=2)
     assert [r["quarter"] for r in out] == ["2026Q2", "2026Q3"]
+
+
+def test_quarter_start() -> None:
+    assert quarter_start(date(2026, 12, 22)) == date(2026, 10, 1)
+    assert quarter_start(date(2026, 12, 22), 4) == date(2025, 10, 1)
+    assert quarter_start(date(2026, 1, 1), 1) == date(2025, 10, 1)
+    assert quarter_start(date(2026, 3, 31), 9) == date(2023, 10, 1)
+
+
+def test_bank_quarter_movers_always_reads_a_bounded_window() -> None:
+    r = get("bank_quarter_movers")
+
+    def qp(**params: Any) -> dict[str, Any]:
+        ((query, out),) = r.input_params(r.parse_params(params), NOW).values()
+        assert query == "bank_quarter"
+        return out
+
+    # the gold query ignores days: the window is an explicit since (a date), never days
+    # NOW is 2026-12-22 (2026Q4): 4 quarters back is 2025Q4, so 2025Q4..2026Q4 (5 quarters)
+    assert qp() == {"since": "2025-10-01", "limit": 50000}
+    assert qp(quarters=1) == {"since": "2026-07-01", "limit": 50000}
+    # as_of moves the reference quarter (and is passed on)
+    assert qp(as_of="2026-05-10T12:00:00Z") == {
+        "since": "2025-04-01",
+        "as_of": "2026-05-10T12:00:00+00:00",
+        "limit": 50000,
+    }
+    # until moves it too and bounds the end; since given wins
+    assert qp(until="2024-08-15") == {"since": "2023-07-01", "until": "2024-08-15", "limit": 50000}
+    assert qp(since="2020-01-01") == {"since": "2020-01-01", "limit": 50000}
+    # the widest window (8 quarters kept, 9 read) stays under the input limit at ~4,500 banks
+    assert 9 * 4_500 < 50_000
+    with pytest.raises(RecipeParamsError):
+        r.parse_params({"quarters": 9})
+
+
+def test_recipes_parse_the_query_value_types() -> None:
+    """ASSIST-03 returns whole numerics as int, others as float, times as ISO strings."""
+    runs = [
+        {
+            "run_id": 1,
+            "pipeline_id": P1,
+            "status": "succeeded",
+            "started_at": "2026-12-18T01:00:00.123456+00:00",
+            "duration_s": 12,
+            "rows_written": 5,
+            "rows_quarantined": 0,
+        }
+    ]
+    out = run("run_reliability_daily", runs)
+    assert (out[0]["day"], out[0]["p50_duration_s"], out[0]["rows_written"]) == (
+        "2026-12-18",
+        12.0,
+        5,
+    )
+    banks = [
+        {
+            "quarter": "2026Q3",
+            "bank_name": "B",
+            "cert": 7,
+            "assets_aed": 36725000,
+            "assets_qoq_change_pct": 2,
+        }
+    ]
+    assert run("bank_quarter_movers", banks)[0]["assets_aed"] == 36725000.0
+    months = [
+        {
+            "month_start": "2026-11-01",
+            "accounts": 3,
+            "closing_balance_aed": 10,
+            "avg_daily_balance_aed": 9.5,
+            "credits_aed": 1,
+            "debits_aed": 0,
+        }
+    ]
+    assert run("account_balance_trend", months)[0]["closing_balance_aed"] == 10.0

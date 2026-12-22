@@ -41,7 +41,7 @@ class Params(RecipeParams):
     inputs={
         "watermarks": (
             "freshness",
-            lambda p: p.query_params(pipeline_id=p.pipeline_id, entity=p.entity),
+            lambda p, at: p.query_params(pipeline_id=p.pipeline_id, entity=p.entity),
         )
     },
     key=("pipeline_id", "entity"),

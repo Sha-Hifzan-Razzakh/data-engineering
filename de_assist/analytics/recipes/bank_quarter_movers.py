@@ -1,5 +1,11 @@
 """Which banks grew or shrank most, per quarter, from ``bank_quarter``.
 
+* reads a bounded window of business time: from ``since`` when given, else from the first day
+  of the quarter ``quarters`` quarters before the reference quarter (the quarter of ``until``,
+  else of ``as_of``, else of the time the run started). That is ``quarters + 1`` quarters, one
+  more than kept because FDIC publishes about two months after a quarter ends. The gold query
+  ignores ``days``, and all US banks over all quarters would pass the input row limit
+  (about 4,500 banks a quarter: 9 quarters at most stay under 50,000 rows);
 * keeps the latest ``quarters`` quarters present in the input;
 * ``rank_by_change``: rank of ``assets_qoq_change_pct`` within the quarter, 1 = largest growth;
   ties share the lower rank (1, 2, 2, 4); banks without a change (first quarter) get no rank;
@@ -15,6 +21,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import Field
@@ -24,25 +31,36 @@ from de_assist.analytics.recipes._calc import num, round_to, rows
 from de_assist.types import QueryResult
 
 COLUMNS = ("quarter", "cert", "bank_name", "assets_aed", "assets_qoq_change_pct", "rank_by_change")
-DAYS_PER_QUARTER = 92
 
 
 class Params(RecipeParams):
-    quarters: int = Field(4, ge=1, le=12, description="latest quarters to keep")
+    quarters: int = Field(4, ge=1, le=8, description="latest quarters to keep")
     top: int = Field(25, ge=0, le=1000, description="risers and fallers per quarter; 0 = all")
+    since: date | None = Field(None, description="read quarters ending on or after this date")
+    until: date | None = Field(None, description="read quarters starting on or before this date")
+
+
+def quarter_start(d: date, back: int = 0) -> date:
+    """First day of the quarter ``back`` quarters before ``d``'s quarter."""
+    index = d.year * 4 + (d.month - 1) // 3 - back
+    return date(index // 4, index % 4 * 3 + 1, 1)
+
+
+def window(params: Params, at: datetime) -> dict[str, Any]:
+    """The bank_quarter params: always an explicit ``since`` (a date), so the read is bounded."""
+    ref = params.until if params.until is not None else at.date()
+    since = params.since if params.since is not None else quarter_start(ref, params.quarters)
+    return params.query_params(
+        since=since.isoformat(),
+        until=None if params.until is None else params.until.isoformat(),
+    )
 
 
 @recipe(
     name="bank_quarter_movers",
     version="1",
     mart="analytics.bank_quarter_movers",
-    # One extra quarter of window: FDIC publishes about two months after the quarter ends.
-    inputs={
-        "banks": (
-            "bank_quarter",
-            lambda p: p.query_params(days=DAYS_PER_QUARTER * (p.quarters + 1)),
-        )
-    },
+    inputs={"banks": ("bank_quarter", window)},
     key=("quarter", "cert"),
     columns=COLUMNS,
     schedule="weekly",

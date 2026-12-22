@@ -30,7 +30,7 @@ class Params(HistoryParams):
     name="complaint_trend",
     version="1",
     mart="analytics.complaint_trend",
-    inputs={"months": ("complaint_month", lambda p: p.history_params())},
+    inputs={"months": ("complaint_month", lambda p, at: p.history_params())},
     key=("product", "month_start"),
     columns=COLUMNS,
     schedule="daily",

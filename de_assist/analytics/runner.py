@@ -155,7 +155,7 @@ def run_recipe(
     started = clock()
 
     fetched: dict[str, QueryResult] = {}
-    for input_name, (qname, qparams) in r.input_params(p).items():
+    for input_name, (qname, qparams) in r.input_params(p, started).items():
         try:
             fetched[input_name] = query_runner.run(qname, qparams)
         except Exception as e:

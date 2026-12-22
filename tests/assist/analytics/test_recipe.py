@@ -23,7 +23,7 @@ from de_assist.analytics.recipe import (
     unregister,
 )
 from de_assist.types import QueryResult
-from tests.assist.analytics.fakes import QUERY_COLUMNS, result
+from tests.assist.analytics.fakes import NOW, QUERY_COLUMNS, result
 
 EXPECTED = {
     "run_reliability_daily": "run_list",
@@ -63,7 +63,7 @@ def test_inputs_ask_for_complete_results_with_known_params() -> None:
     at = datetime(2026, 12, 1, tzinfo=UTC)
     for name, r in registry().items():
         p = r.parse_params({"as_of": at})
-        for qname, qparams in r.input_params(p).values():
+        for qname, qparams in r.input_params(p, NOW).values():
             assert qname in QUERY_COLUMNS
             assert qparams["limit"] == INPUT_LIMIT
             assert qparams["as_of"] == at.isoformat(), name
@@ -79,7 +79,7 @@ def test_params_are_validated_and_hashed() -> None:
     r = get("run_reliability_daily")
     p = r.parse_params({"days": 7})
     assert p.model_dump()["days"] == 7
-    assert r.input_params(p) == {"runs": ("run_list", {"days": 7, "limit": INPUT_LIMIT})}
+    assert r.input_params(p, NOW) == {"runs": ("run_list", {"days": 7, "limit": INPUT_LIMIT})}
     with pytest.raises(RecipeParamsError, match="days"):
         r.parse_params({"days": 0})
     with pytest.raises(RecipeParamsError, match="extra"):
@@ -99,7 +99,7 @@ def _declare(scratch: list[str], name: str = "t_recipe", **overrides: Any) -> No
         "name": name,
         "version": "1",
         "mart": f"analytics.{name}",
-        "inputs": {"runs": ("run_list", lambda p: p.query_params())},
+        "inputs": {"runs": ("run_list", lambda p, at: p.query_params())},
         "key": ("k",),
         "columns": ("k", "v"),
         "description": "test",
@@ -149,7 +149,7 @@ def test_params_model_comes_from_the_annotation(scratch: list[str]) -> None:
         name="t_annotated",
         version="1",
         mart="analytics.t_annotated",
-        inputs={"runs": ("run_list", lambda p: p.query_params())},
+        inputs={"runs": ("run_list", lambda p, at: p.query_params())},
         key=("k",),
         columns=("k",),
         description="test",

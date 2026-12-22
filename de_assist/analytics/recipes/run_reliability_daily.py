@@ -46,7 +46,9 @@ class Params(RecipeParams):
     name="run_reliability_daily",
     version="1",
     mart="analytics.run_reliability_daily",
-    inputs={"runs": ("run_list", lambda p: p.query_params(days=p.days, pipeline_id=p.pipeline_id))},
+    inputs={
+        "runs": ("run_list", lambda p, at: p.query_params(days=p.days, pipeline_id=p.pipeline_id))
+    },
     key=("pipeline_id", "day"),
     columns=COLUMNS,
     schedule="daily",

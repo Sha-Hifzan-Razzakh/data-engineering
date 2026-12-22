@@ -200,7 +200,9 @@ class Params(RecipeParams):  # pydantic; every field has a default; as_of is inh
     name="run_reliability_daily",
     version="1",
     mart="analytics.run_reliability_daily",
-    inputs={"runs": ("run_list", lambda p: p.query_params(days=p.days, pipeline_id=p.pipeline_id))},
+    inputs={
+        "runs": ("run_list", lambda p, at: p.query_params(days=p.days, pipeline_id=p.pipeline_id))
+    },
     key=("pipeline_id", "day"),
     columns=("pipeline_id", "day", "runs", ...),  # declared once; equals the table (tested)
     schedule="daily",  # "weekly", or None: run only on demand
@@ -214,7 +216,9 @@ def run_reliability_daily(
 
 * Inputs are named queries (§4); the runner fetches them, the function only computes.
   `params.query_params(...)` drops `None` values and adds `as_of` and `limit=50000` (inputs must
-  be complete: a truncated input fails the run).
+  be complete: a truncated input fails the run). The input function gets `(params, at)`: `at` is
+  `as_of` when set, else the time the run started, so a recipe can derive a business-time window
+  without reading the clock in the recipe function.
 * The function returns rows as dicts whose keys are exactly the mart's recipe columns; the key
   columns must be non-null and unique. Checked at run time before anything is written.
 * `version` changes whenever the computation changes; old rows keep their version.
@@ -301,9 +305,14 @@ docstring states its exact rules (which runs count, what a gap means).
 
 `bank_quarter_movers` is keyed by `cert`, not `bank_name`: several FDIC banks share a name. It
 keeps the latest `quarters` (4) and, per quarter, the `top` (25) risers and fallers (`top=0`:
-all). `freshness_sla` uses `sla_hours` 26 with `sla_overrides` (`e1_p2_fdic`: 170). The business
-recipes (`account_balance_trend`, `complaint_trend`) read the whole history unless `since` /
-`until` are given, because business time (the Berka replay) can be far from wall-clock time.
+all). The gold queries ignore `days` and filter business time only through `since` / `until`,
+so it always passes an explicit `since` (a date): its own `since` param, else the first day of
+the quarter `quarters` quarters before the quarter of `until`, `as_of` or the run start
+(`quarters + 1` quarters; `quarters` is at most 8 so ~4,500 banks a quarter stay under the
+50,000-row input limit). `freshness_sla` uses `sla_hours` 26 with `sla_overrides`
+(`e1_p2_fdic`: 170). The monthly business recipes (`account_balance_trend`, `complaint_trend`)
+read the whole history unless `since` / `until` (dates) are given: they are small aggregates, and
+business time (the Berka replay) can be far from wall-clock time.
 
 ## 6. Evidence: documents (S)
 

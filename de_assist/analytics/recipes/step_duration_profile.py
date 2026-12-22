@@ -36,7 +36,7 @@ class Params(RecipeParams):
     inputs={
         "steps": (
             "step_durations",
-            lambda p: p.query_params(days=p.days, pipeline_id=p.pipeline_id),
+            lambda p, at: p.query_params(days=p.days, pipeline_id=p.pipeline_id),
         )
     },
     key=("pipeline_id", "step"),

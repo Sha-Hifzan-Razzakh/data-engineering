@@ -43,7 +43,7 @@ class Params(RecipeParams):
     inputs={
         "checks": (
             "reconciliation",
-            lambda p: p.query_params(days=p.days, pipeline_id=p.pipeline_id, entity=p.entity),
+            lambda p, at: p.query_params(days=p.days, pipeline_id=p.pipeline_id, entity=p.entity),
         )
     },
     key=("pipeline_id", "entity"),

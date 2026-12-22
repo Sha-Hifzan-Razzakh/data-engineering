@@ -89,7 +89,10 @@ def _json_value(v: Any) -> Any:
 
 P = TypeVar("P", bound=RecipeParams)
 RecipeFn = Callable[[Mapping[str, QueryResult], P], list[dict[str, Any]]]
-InputFn = Callable[[P], Mapping[str, Any]]
+#: Input params from the recipe params and ``at``, the time the inputs are read for (``as_of``,
+#: else the time the run started): recipes whose window is in business time derive it from
+#: ``at`` instead of reading the clock.
+InputFn = Callable[[P, datetime], Mapping[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -99,8 +102,8 @@ class Recipe:
     spec: RecipeSpec
     fn: Callable[[Mapping[str, QueryResult], Any], list[dict[str, Any]]]
     params_model: type[RecipeParams]
-    inputs: Mapping[str, tuple[str, Callable[[Any], Mapping[str, Any]]]]
-    """Input name -> (query name, params -> query params)."""
+    inputs: Mapping[str, tuple[str, Callable[[Any, datetime], Mapping[str, Any]]]]
+    """Input name -> (query name, (params, at) -> query params)."""
     time_sensitive: bool = False
     """The output depends on when the inputs were read (``freshness_sla`` measures lag against
     it), so the fingerprint also holds the hour they were read in: reuse stays within that hour."""
@@ -118,9 +121,16 @@ class Recipe:
         except ValidationError as e:
             raise RecipeParamsError(f"{self.name}: invalid params: {e}") from e
 
-    def input_params(self, params: RecipeParams) -> dict[str, tuple[str, dict[str, Any]]]:
-        """Input name -> (query name, query params) for these params."""
-        return {n: (q, dict(fn(params))) for n, (q, fn) in self.inputs.items()}
+    def input_params(
+        self, params: RecipeParams, at: datetime
+    ) -> dict[str, tuple[str, dict[str, Any]]]:
+        """Input name -> (query name, query params) for these params.
+
+        ``at`` is the time the inputs are read for: ``params.as_of`` when set (it wins over the
+        argument), else the time the run started (the runner passes its clock).
+        """
+        ref = params.as_of if params.as_of is not None else at
+        return {n: (q, dict(fn(params, ref))) for n, (q, fn) in self.inputs.items()}
 
     def compute(
         self, inputs: Mapping[str, QueryResult], params: RecipeParams
@@ -231,7 +241,7 @@ def _validate(
     name: str,
     version: str,
     mart: str,
-    inputs: Mapping[str, tuple[str, Callable[[Any], Mapping[str, Any]]]],
+    inputs: Mapping[str, tuple[str, Callable[[Any, datetime], Mapping[str, Any]]]],
     key: tuple[str, ...],
     columns: tuple[str, ...],
     description: str,
