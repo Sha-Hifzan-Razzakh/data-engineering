@@ -122,10 +122,11 @@ dates → ISO strings. Timestamps on the dataclasses are timezone-aware UTC `dat
 
 ### 4.1 The catalog
 
-`de_assist/data/catalog.py` holds one `QuerySpec` per query; the SQL is a Python string
-constant next to it (the wheel ships no `.sql` files) with psycopg `%(param)s` placeholders, a
-single `SELECT`/`WITH`, no semicolons, no DDL/DML; a test parses every query and refuses anything
-else. Each spec has:
+`de_assist/data/catalog.py` holds one `CatalogQuery` per query (its public part is the
+`QuerySpec` of `types.py`; SQL, as-of SQL and PII pairs stay on the catalog entry). The SQL is a
+Python string constant next to it (the wheel ships no `.sql` files) with psycopg `%(param)s`
+placeholders, a single `SELECT`/`WITH`, no semicolons, no DDL/DML; a test parses every query and
+refuses anything else. Each entry has:
 
 | Field | Meaning |
 |---|---|
@@ -146,42 +147,67 @@ the past. SCD2 tables (P5 golden records) read the version valid at `as_of`.
 
 ### 4.2 Initial queries (ASSIST-03)
 
-| Name | Grain | Reads |
-|---|---|---|
-| `pipelines_status` | pipeline | `ctl.pipeline`, last `ctl.run` per pipeline |
-| `run_list` | run | `ctl.run` (filters: pipeline, status, window) |
-| `run_summary` | pipeline × status | `ctl.run` counts, rows read/written/quarantined, durations |
-| `failed_steps` | failed step | `ctl.step_log` joined to `ctl.run` (message, return code) |
-| `step_durations` | run × step | `ctl.step_log` durations |
-| `quarantine_by_rule` | entity × rule × day | engine-layout quarantine tables listed in `ctl.pipeline_entity` (`failed_rules` unnested) |
-| `quarantine_sample` | quarantined row | first N rows of one quarantine table, PII masked |
-| `freshness` | pipeline × entity | `ctl.watermark`, last succeeded run per entity |
-| `reconciliation` | run × entity × layer | `ctl.reconciliation` (mismatches first) |
-| `observation_breaches` | run × entity × metric | `ctl.observation` where `breached` |
-| `account_month` | month | `gold.agg_account_month` totals (never per account) |
-| `complaint_month` | product × month | `gold.agg_complaint_month` |
-| `bank_quarter` | bank × quarter | `gold.bank_quarter` |
-| `dubai_mortgage_month` | area × month | `gold.agg_dubai_mortgage_month` |
-| `match_metrics` | match run | `ctl.match_metrics` (P5) |
+| Name | Grain | Reads | Columns |
+|---|---|---|---|
+| `pipelines_status` | pipeline | `ctl.pipeline`, last `ctl.run` per pipeline | pipeline_id, version, enabled, entities, last_run_id, last_status, last_return_code, last_started_at, last_ended_at, last_success_run_id, last_success_at, runs_in_window, failed_in_window |
+| `run_list` | run | `ctl.run` (filters: pipeline, status, window, entity) | run_id, pipeline_id, status, return_code, started_at, ended_at, duration_s, rows_read, rows_written, rows_quarantined |
+| `run_summary` | pipeline × status | `ctl.run` counts, rows read/written/quarantined, durations | pipeline_id, status, runs, rows_read, rows_written, rows_quarantined, total_duration_s, avg_duration_s, max_duration_s, first_started_at, last_started_at |
+| `failed_steps` | failed step | `ctl.step_log` joined to `ctl.run` (message, return code) | run_id, pipeline_id, run_status, step_no, step, entity, return_code, message, started_at, ended_at |
+| `step_durations` | run × step | `ctl.step_log` durations | run_id, pipeline_id, step_no, step, entity, status, started_at, ended_at, duration_s, run_duration_s |
+| `quarantine_by_rule` | entity × rule × day | engine-layout quarantine tables listed in `ctl.pipeline_entity` (`failed_rules` unnested, day of `quarantined_at` in UTC) | pipeline_id, entity, rule, day, rows |
+| `quarantine_sample` | quarantined row | newest rows of one quarantine table (`pipeline_id` + `entity` required, either layout), PII masked | pipeline_id, entity, quarantine_id, run_id, rule_id, failed_rules, status, quarantined_at, resolved_run_id, reason, row_data |
+| `freshness` | pipeline × entity | `ctl.watermark`, last succeeded run that extracted or merged the entity | pipeline_id, entity, load_type, last_value, watermark_updated_at, last_success_run_id, last_success_at |
+| `reconciliation` | run × entity × layer | `ctl.reconciliation` (mismatches first) | run_id, pipeline_id, entity, layer, row_count, amount_total, matches_source, checked_at |
+| `observation_breaches` | run × entity × metric | `ctl.observation` where `breached` | run_id, pipeline_id, entity, metric, value, expected_low, expected_high, observed_at |
+| `account_month` | month | `gold.agg_account_month` totals (never per account) | month_start, accounts, closing_balance_aed, avg_daily_balance_aed, credits_aed, debits_aed, transaction_count |
+| `complaint_month` | product × month | `gold.agg_complaint_month` (over companies; `timely_pct` weighted by complaints) | product, month_start, complaints, timely_pct, disputed_count, with_narrative_count |
+| `bank_quarter` | bank × quarter | `gold.bank_quarter` | quarter, bank_name, cert, assets_aed, deposits_aed, net_income_aed, assets_qoq_change_pct |
+| `dubai_mortgage_month` | area × month | `gold.agg_dubai_mortgage_month` | area_name, month_start, mortgage_count, mortgage_value_aed, avg_mortgage_value_aed, sales_count, mortgage_to_sales_ratio |
+| `match_metrics` | match run × metric | `ctl.match_metrics` (P5) | run_id, pipeline_id, run_status, started_at, ended_at, metric, value, previous_value, breached |
+
+Query-specific params: `reconciliation.mismatches_only`, `observation_breaches.metric`,
+`complaint_month.product`, `bank_quarter.cert` / `quarter` (`2024Q1`),
+`dubai_mortgage_month.area_name`, `match_metrics.metric` / `breached_only`. Params a query does
+not use (for example `pipeline_id` on a gold query) are accepted and ignored; unknown names are
+refused. `status` means the run status on ctl queries, the step status on `step_durations`, the
+latest run's status on `pipelines_status` and the quarantine status on quarantine queries.
+
+Windows: ctl queries filter run start times (default the 7 days before `until`); gold queries
+filter business time (month, quarter) and only when `since`/`until` are given (`days` is
+ignored); `quarantine_sample` filters `quarantined_at` only when given; `freshness` has no
+window.
+
+History: `ctl.run`, `ctl.watermark`, quarantine `status` and gold rows are updated in place.
+`as_of` hides runs that started (gold rows written) later but cannot bring back older values: a
+run still going at `as_of` shows its final status, a watermark that moved later shows `null`,
+a gold row rewritten later is hidden. Each description says so for its rows.
 
 A query whose source table does not exist (a pipeline not deployed) returns an empty result with
-`missing_sources` set; it is not an error.
+`missing_sources` set; it is not an error. `quarantine_by_rule` reads every engine-layout table
+that exists and reports missing tables only when none could be read. API-layout quarantine
+tables (P2) keep only the first rule a row broke, so `quarantine_by_rule` does not read them.
 
 ### 4.3 Execution
 
-`executor.run_query(conn, name, params) -> QueryResult`:
+`executor.run_query(conn, name, params, *, show_pii=False, now=None) -> QueryResult`
+(autocommit connection):
 
 1. validate params with the spec's model (unknown names → `UnknownQuery`; bad params →
-   `QueryParamsError`);
+   `QueryParamsError`; both subclass `DataQueryError`);
 2. run inside `de_core.inspect.db.read_only(conn)` with the 10 s timeout;
-3. mask PII columns; convert values with `jsonable`;
-4. run `as_of_sql` for `data_as_of`, `business_as_of`, `run_ids`; `analysed_at` = the time the
-   query started;
+3. mask PII columns (and PII keys inside JSON values); convert values: `numeric` → `int` when
+   whole else `float`, times and dates → ISO strings, the rest via `jsonable`;
+4. run `as_of_sql` for `data_as_of`, `business_as_of`, `run_ids` (over every row in scope, not
+   only the rows returned); `analysed_at` = the database's transaction start;
 5. fetch `limit + 1` rows and return at most `limit` (`truncated` is set when there were more;
    `row_count` is the number returned). Recipes pass a large `limit` (their inputs must be
    complete); the analysis store keeps at most 500 rows per source and the prompt shows 50.
 
-`sql_sha256` is the sha256 of the SQL file, so a stored analysis records exactly what ran.
+`QueryResult.params` holds the validated params (defaults included) with the window actually
+read in `since`/`until`, so running them again reads the same window. `sql_sha256` is the sha256
+of the query text as run (identifiers rendered), so a stored analysis records exactly what ran.
+`CatalogQueryRunner(dsn, *, show_pii=False, pool=None)` is the `QueryRunner`; `from_env()` reads
+`INSPECT_DSN` and `INSPECT_SHOW_PII`.
 
 ## 5. Evidence: analytics recipes and marts (M)
 
