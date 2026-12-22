@@ -1,0 +1,18 @@
+# Base services. Later PRs add their own compose files (airflow, stream) so this file stays small.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${E1BANK_USER:-e1bank}
+      POSTGRES_PASSWORD: ${E1BANK_PASSWORD:-e1bank}
+      POSTGRES_DB: ${E1BANK_DB:-e1bank}
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=2GB"]
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${E1BANK_USER:-e1bank}"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -1,0 +1,186 @@
+{
+ "items": [
+  {
+   "dag_id": "e1_berka_daily",
+   "description": "Berka replay plus the P1 engine",
+   "schedule": "0 1 * * *",
+   "timezone": "Asia/Dubai",
+   "tags": [
+    "e1",
+    "p1",
+    "berka"
+   ],
+   "tasks": [
+    {
+     "task_id": "replay_advance",
+     "callable": "e1.p2.berka.advance_replay",
+     "depends_on": []
+    },
+    {
+     "task_id": "p1_engine",
+     "callable": "e1.p2.berka.run_p1_engine",
+     "depends_on": [
+      "replay_advance"
+     ]
+    }
+   ],
+   "pipelines": [
+    "e1_p1_core_banking"
+   ],
+   "schedule_assets": null
+  },
+  {
+   "dag_id": "e1_cfpb_daily",
+   "description": "CFPB complaints, rolling 30-day window",
+   "schedule": "0 6 * * *",
+   "timezone": "Asia/Dubai",
+   "tags": [
+    "e1",
+    "p2",
+    "cfpb"
+   ],
+   "tasks": [
+    {
+     "task_id": "load",
+     "callable": "e1.p2.cfpb.load_complaints",
+     "depends_on": []
+    },
+    {
+     "task_id": "build_gold",
+     "callable": "e1.p2.cfpb.build_gold",
+     "depends_on": [
+      "load"
+     ]
+    }
+   ],
+   "pipelines": [
+    "e1_p2_cfpb"
+   ],
+   "schedule_assets": null
+  },
+  {
+   "dag_id": "e1_dld_daily",
+   "description": "DLD transactions, projects and brokers from the landing folder",
+   "schedule": "0 7 * * *",
+   "timezone": "Asia/Dubai",
+   "tags": [
+    "e1",
+    "p2",
+    "dld"
+   ],
+   "tasks": [
+    {
+     "task_id": "load",
+     "callable": "e1.p2.dld.load_dataset",
+     "depends_on": []
+    },
+    {
+     "task_id": "build_gold",
+     "callable": "e1.p2.dld.build_gold",
+     "depends_on": [
+      "load"
+     ]
+    }
+   ],
+   "pipelines": [
+    "e1_p2_dld"
+   ],
+   "schedule_assets": null
+  },
+  {
+   "dag_id": "e1_ecb_rates",
+   "description": "ECB reference rates and AED derivation",
+   "schedule": "30 19 * * 1-5",
+   "timezone": "Asia/Dubai",
+   "tags": [
+    "e1",
+    "p2",
+    "ecb",
+    "fx"
+   ],
+   "tasks": [
+    {
+     "task_id": "load_rates",
+     "callable": "e1.p2.ecb.load_rates",
+     "depends_on": []
+    }
+   ],
+   "pipelines": [],
+   "schedule_assets": null
+  },
+  {
+   "dag_id": "e1_fdic_weekly",
+   "description": "FDIC institutions, history and quarterly financials",
+   "schedule": "0 3 * * 1",
+   "timezone": "Asia/Dubai",
+   "tags": [
+    "e1",
+    "p2",
+    "fdic"
+   ],
+   "tasks": [
+    {
+     "task_id": "refresh",
+     "callable": "e1.p2.fdic.refresh",
+     "depends_on": []
+    },
+    {
+     "task_id": "load_financials",
+     "callable": "e1.p2.fdic.load_financials",
+     "depends_on": [
+      "refresh"
+     ]
+    },
+    {
+     "task_id": "build_gold",
+     "callable": "e1.p2.fdic.build_gold",
+     "depends_on": [
+      "load_financials"
+     ]
+    }
+   ],
+   "pipelines": [
+    "e1_p2_fdic"
+   ],
+   "schedule_assets": null
+  },
+  {
+   "dag_id": "e1_gold_daily",
+   "description": "Daily P1 gold build, scheduled on the Berka and FX assets",
+   "schedule": null,
+   "timezone": "Asia/Dubai",
+   "tags": [
+    "e1",
+    "p1",
+    "p2",
+    "gold"
+   ],
+   "tasks": [
+    {
+     "task_id": "build_dimensions",
+     "callable": "e1.p2.gold.build_dimensions",
+     "depends_on": []
+    },
+    {
+     "task_id": "build_facts",
+     "callable": "e1.p2.gold.build_facts",
+     "depends_on": [
+      "build_dimensions"
+     ]
+    },
+    {
+     "task_id": "reconcile",
+     "callable": "e1.p2.gold.reconcile",
+     "depends_on": [
+      "build_facts"
+     ]
+    }
+   ],
+   "pipelines": [],
+   "schedule_assets": [
+    "e1/silver/berka",
+    "e1/silver/fx_rate_daily"
+   ]
+  }
+ ]
+}

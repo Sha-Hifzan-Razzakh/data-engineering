@@ -1,0 +1,106 @@
+name: airflow
+
+on:
+  pull_request:
+    paths:
+      - "airflow/**"
+      - "tests/airflow/**"
+      - "docker-compose.airflow.yml"
+      - ".github/workflows/airflow.yml"
+      - "de_core/**"
+      - "e1/**"
+      # copied into the image or read by the callables
+      - "specs/**"
+      - "sql/**"
+      - "migrations/**"
+      - "alembic.ini"
+      - "pyproject.toml"
+      - "docker-compose.yml"
+      - ".env.example"
+  push:
+    branches: [main, "epic/**"]
+    paths:
+      - "airflow/**"
+      - "tests/airflow/**"
+      - "docker-compose.airflow.yml"
+      - ".github/workflows/airflow.yml"
+      - "specs/**"
+      - "sql/**"
+      - "migrations/**"
+
+permissions:
+  contents: read
+
+env:
+  AIRFLOW_VERSION: "3.4.1"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  dag-integrity:
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_HOME: ${{ github.workspace }}/.airflow-ci
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/airflow/dags
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install Airflow with its constraints
+        run: |
+          pip install "apache-airflow==${AIRFLOW_VERSION}" \
+            apache-airflow-providers-openlineage \
+            apache-airflow-providers-postgres \
+            apache-airflow-providers-http \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+          pip install pytest "psycopg[binary]>=3.2" "typer>=0.12" pyyaml
+      - run: airflow db migrate
+      - run: pytest tests/airflow -q -p no:cacheprovider
+
+  compose-and-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose files together
+        run: docker compose -f docker-compose.yml -f docker-compose.airflow.yml config -q
+      - name: Build the Airflow image
+        run: docker compose -f docker-compose.airflow.yml build airflow-init
+      - name: Image runs Airflow and imports de_core
+        run: |
+          docker run --rm --entrypoint python "e1-airflow:${AIRFLOW_VERSION}" -c \
+            "import airflow, de_core, airflow.providers.openlineage; print(airflow.__version__, de_core.__version__)"
+      - name: Callables find their specs, SQL and migrations in the image
+        run: |
+          docker run --rm -i --entrypoint python "e1-airflow:${AIRFLOW_VERSION}" - <<'PY'
+          import yaml
+          from de_core.state import migrate
+          from e1.p1 import fx, gold_dims
+          from e1.p2 import berka, common
+          from e1.p5 import common as p5
+
+          assert str(common.REPO) == "/opt/repo", common.REPO
+          for folder in (gold_dims.SQL_DIR, fx.SQL_DIR, p5.SQL, migrate.REPO_ROOT / "migrations"):
+              assert folder.is_dir(), folder
+          assert migrate.ALEMBIC_INI.is_file()
+          berka.load_p1("postgresql://e1bank@postgres:5432/e1bank")
+          for source in ("cfpb", "fdic", "dld"):
+              common.load_pipeline(source)
+              for gold in yaml.safe_load(common.pipeline_path(source).read_text()).get("gold") or []:
+                  for key in ("ddl", "build"):
+                      assert (common.REPO / gold[key]).is_file(), gold[key]
+          print("callable files ok")
+          PY
+      - name: Containers use the compose database and see the DLD landing folder
+        run: |
+          compose="docker compose -f docker-compose.yml -f docker-compose.airflow.yml"
+          $compose config | grep -F "E1BANK_DSN: postgresql://e1bank:e1bank@postgres:5432/e1bank"
+          $compose run --rm --no-deps -T --entrypoint python airflow-scheduler - <<'PY'
+          import os
+          from e1.p2.dld_landing import landing_root
+
+          assert os.environ["E1BANK_DSN"].endswith("@postgres:5432/e1bank"), "localhost DSN leaked"
+          assert (landing_root() / "README.md").is_file(), landing_root()
+          print("landing folder", landing_root())
+          PY

@@ -1,0 +1,51 @@
+# specs/E1-uae-bank/P5-counterparty-master/match/pipeline.yaml
+# Counterparty matching (E1-PR-32 to E1-PR-34): standardise names, block, score, apply reviewer
+# decisions, cluster with stable counterparty ids, queue reviews, then survivorship into the
+# SCD Type 2 golden record (step golden) and match metrics.
+pipeline: e1_p5_counterparty_match
+owner: hifzan
+description: Counterparty matching (standardise, block, score, decide, cluster, review)
+schedule: after e1/gold/daily
+
+# Which silver tables feed matching. The query per source lives in e1/p5/standardise.py;
+# a source whose table doesn't exist yet is skipped with a warning.
+sources:
+  - {name: cfpb, table: silver.complaint, key: company_name, distinct: true}
+  - {name: fdic, table: silver.bank_institution, key: cert}
+  - {name: gleif, table: silver.lei_entity, key: lei, filter: "legal_country in ('US','AE')"}
+  - {name: dld_developer, table: silver.v_p5_dld_developer, key: developer_id}
+  - {name: dld_office, table: silver.v_p5_dld_broker, key: office_name, distinct: true}
+
+standardise:
+  upper: true
+  strip_punctuation: true
+  replace: {"&": " AND "}
+  # Legal suffixes dropped from the end of a name, written as they read after punctuation
+  # is removed (N.A. -> NA, L.L.C. -> LLC). The spec's list plus COMPANY, LTD, LIMITED, PLC,
+  # LLP and LP, which CFPB trade names use.
+  drop_suffixes: [NA, NATIONAL ASSOCIATION, INC, INCORPORATED, LLC, CORP, CORPORATION, CO,
+                  COMPANY, LTD, LIMITED, PLC, LLP, LP, PJSC, PSC, FZE, FZCO, FZ LLC]
+  stop_words: [THE, OF]
+
+blocking:
+  rules: [first_token_country, shared_identifier, website_domain]
+  pair_budget: 200000          # hard limit per run; over it the run stops with metrics
+  split_block_over: 5000       # a first-token block with more pairs splits on the second token
+  same_source_allowed: [dld_developer]
+
+scoring:
+  deterministic: [lei, fdic_cert, registry_id]
+  weights: {name: 0.6, tokens: 0.3, location: 0.1}
+  # When either side has no city or region, location is not evidence either way: the name
+  # and token weights are rescaled to sum to 1 instead of scoring location as 0 (which would
+  # cap such pairs at 0.90, below the auto-match threshold).
+  unknown_location: renormalise
+
+thresholds: {auto_match: 0.92, review: 0.80}
+
+# Step 5. A cluster over max_cluster_size records (M07) or holding two different LEIs (M04)
+# is not merged: its members keep last run's grouping and the pairs that would have merged
+# them go to ctl.match_review. Open reviews older than review_stale_days warn (M05).
+clustering:
+  max_cluster_size: 25
+  review_stale_days: 14

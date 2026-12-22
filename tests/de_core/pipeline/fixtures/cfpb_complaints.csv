@@ -1,0 +1,7 @@
+Date received,Product,Sub-product,Issue,Sub-issue,Consumer complaint narrative,Company public response,Company,State,ZIP code,Tags,Consumer consent provided?,Submitted via,Date sent to company,Company response to consumer,Timely response?,Consumer disputed?,Complaint ID
+2024-11-02,Checking or savings account,Checking account,Managing an account,Deposits and withdrawals,,Company has responded to the consumer and the CFPB and chooses not to provide a public response,EXAMPLE BANK NATIONAL ASSOCIATION,TX,750XX,,Consent not provided,Web,2024-11-02,Closed with explanation,Yes,N/A,101
+11/03/2024,Credit card,General-purpose credit card or charge card,Problem with a purchase shown on your statement,Credit card company isn't resolving a dispute about a purchase on your statement,"I was charged twice, and XXXX said ""wait"".
+They never fixed it.",,EXAMPLE CARD SERVICES,CA,94110,"Older American, Servicemember",Consent provided,Web,11/05/2024,Closed with monetary relief,Yes,No,102
+2024-11-04,Mortgage,Conventional home mortgage,Trouble during payment process,,,,EXAMPLE HOME LOANS INC.,NY,,,Consent not provided,Referral,2024-11-06,Closed with explanation,No,N/A,103
+2024-11-20,Checking or savings account,Savings account,Opening an account,,,,EXAMPLE BANK NATIONAL ASSOCIATION,TX,73301,,Consent not provided,Phone,2024-11-21,In progress,Yes,,104
+2024-11-21,Debt collection,Medical debt,Attempts to collect debt not owed,Debt is not yours,,,EXAMPLE COLLECTIONS LLC,FL,331XX,Older American,Consent not provided,Web,2024-11-21,Closed with explanation,Yes,,105

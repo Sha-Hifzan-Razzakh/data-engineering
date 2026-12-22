@@ -1,0 +1,204 @@
+# Synthetic labelled pairs for the P5 precision/recall regression (E1-PR-34).
+# Labels are true by construction over fixture names, not reviewed production
+# data. Built by build_labelled_pairs.py; edit that file, not this one.
+pair_no,left_source,left_key,left_name,left_country,left_region,left_city,right_source,right_key,right_name,right_country,right_region,right_city,label,kind
+1,fdic,L001,"Wells Fargo Bank, National Association",US,SD,SIOUX FALLS,gleif,R001,"WELLS FARGO BANK, NATIONAL ASSOCIATION",US,SD,SIOUX FALLS,match,variant
+2,fdic,L002,"Wells Fargo Bank, National Association",US,SD,SIOUX FALLS,gleif,R002,"Wells Fargo Bank, N.A.",US,SD,SIOUX FALLS,match,variant
+3,fdic,L003,"Wells Fargo Bank, National Association",US,SD,SIOUX FALLS,cfpb,R003,WELLS FARGO BANK NA,US,,,match,variant
+4,fdic,L004,"Wells Fargo Bank, National Association",US,SD,SIOUX FALLS,fdic,R004,Wells Fargo Bank NA,US,SD,SIOUX FALLS,match,variant
+5,fdic,L005,"JPMorgan Chase Bank, National Association",US,OH,COLUMBUS,gleif,R005,"JPMORGAN CHASE BANK, N.A.",US,OH,COLUMBUS,match,variant
+6,fdic,L006,"JPMorgan Chase Bank, National Association",US,OH,COLUMBUS,cfpb,R006,JPMORGAN CHASE BANK NA,US,,,match,variant
+7,fdic,L007,"JPMorgan Chase Bank, National Association",US,OH,COLUMBUS,gleif,R007,JPMorgan Chase Bank N.A.,US,OH,COLUMBUS,match,variant
+8,fdic,L008,"Bank of America, National Association",US,NC,CHARLOTTE,gleif,R008,"BANK OF AMERICA, N.A.",US,NC,CHARLOTTE,match,variant
+9,fdic,L009,"Bank of America, National Association",US,NC,CHARLOTTE,cfpb,R009,BANK OF AMERICA NATIONAL ASSOCIATION,US,,,match,variant
+10,fdic,L010,"Bank of America, National Association",US,NC,CHARLOTTE,gleif,R010,Bank of America N.A.,US,NC,CHARLOTTE,match,variant
+11,fdic,L011,"Citibank, N.A.",US,SD,SIOUX FALLS,gleif,R011,"CITIBANK, NATIONAL ASSOCIATION",US,SD,SIOUX FALLS,match,variant
+12,fdic,L012,"Citibank, N.A.",US,SD,SIOUX FALLS,cfpb,R012,CITIBANK NA,US,,,match,variant
+13,fdic,L013,"Citibank, N.A.",US,SD,SIOUX FALLS,gleif,R013,Citibank N.A.,US,SD,SIOUX FALLS,match,variant
+14,fdic,L014,U.S. Bank National Association,US,OH,CINCINNATI,gleif,R014,U.S. BANK NATIONAL ASSOCIATION,US,OH,CINCINNATI,match,variant
+15,fdic,L015,U.S. Bank National Association,US,OH,CINCINNATI,cfpb,R015,US BANK NATIONAL ASSOCIATION,US,,,match,variant
+16,fdic,L016,U.S. Bank National Association,US,OH,CINCINNATI,gleif,R016,U.S. Bank N.A.,US,OH,CINCINNATI,match,variant
+17,fdic,L017,"PNC Bank, National Association",US,DE,WILMINGTON,gleif,R017,"PNC BANK, N.A.",US,DE,WILMINGTON,match,variant
+18,fdic,L018,"PNC Bank, National Association",US,DE,WILMINGTON,cfpb,R018,PNC BANK NA,US,,,match,variant
+19,fdic,L019,"PNC Bank, National Association",US,DE,WILMINGTON,gleif,R019,PNC Bank National Association,US,DE,WILMINGTON,match,variant
+20,fdic,L020,Truist Bank,US,NC,CHARLOTTE,gleif,R020,TRUIST BANK,US,NC,CHARLOTTE,match,variant
+21,fdic,L021,Truist Bank,US,NC,CHARLOTTE,cfpb,R021,Truist Bank.,US,,,match,variant
+22,fdic,L022,Truist Bank,US,NC,CHARLOTTE,gleif,R022,Truist Bank Inc,US,NC,CHARLOTTE,match,variant
+23,fdic,L023,"Capital One, National Association",US,VA,MC LEAN,gleif,R023,"CAPITAL ONE, N.A.",US,VA,MC LEAN,match,variant
+24,fdic,L024,"Capital One, National Association",US,VA,MC LEAN,cfpb,R024,CAPITAL ONE NATIONAL ASSOCIATION,US,,,match,variant
+25,fdic,L025,"Capital One, National Association",US,VA,MC LEAN,gleif,R025,Capital One N.A.,US,VA,MC LEAN,match,variant
+26,fdic,L026,"TD Bank, N.A.",US,DE,WILMINGTON,gleif,R026,"TD BANK, NATIONAL ASSOCIATION",US,DE,WILMINGTON,match,variant
+27,fdic,L027,"TD Bank, N.A.",US,DE,WILMINGTON,cfpb,R027,TD BANK NA,US,,,match,variant
+28,fdic,L028,"TD Bank, N.A.",US,DE,WILMINGTON,gleif,R028,TD Bank NA,US,DE,WILMINGTON,match,variant
+29,fdic,L029,Goldman Sachs Bank USA,US,NY,NEW YORK,gleif,R029,GOLDMAN SACHS BANK USA,US,NY,NEW YORK,match,variant
+30,fdic,L030,Goldman Sachs Bank USA,US,NY,NEW YORK,cfpb,R030,Goldman Sachs Bank U.S.A.,US,,,match,variant
+31,fdic,L031,Goldman Sachs Bank USA,US,NY,NEW YORK,gleif,R031,Goldman Sachs Bank USA Inc,US,NY,NEW YORK,match,variant
+32,fdic,L032,Discover Bank,US,DE,GREENWOOD,gleif,R032,DISCOVER BANK,US,DE,GREENWOOD,match,variant
+33,fdic,L033,Discover Bank,US,DE,GREENWOOD,cfpb,R033,Discover Bank Inc.,US,,,match,variant
+34,fdic,L034,Discover Bank,US,DE,GREENWOOD,gleif,R034,The Discover Bank,US,DE,GREENWOOD,match,variant
+35,fdic,L035,Ally Bank,US,UT,SANDY,gleif,R035,ALLY BANK,US,UT,SANDY,match,variant
+36,fdic,L036,Ally Bank,US,UT,SANDY,cfpb,R036,"Ally Bank, Inc.",US,,,match,variant
+37,fdic,L037,Ally Bank,US,UT,SANDY,gleif,R037,Ally Bank Corp,US,UT,SANDY,match,variant
+38,fdic,L038,Synchrony Bank,US,UT,DRAPER,gleif,R038,SYNCHRONY BANK,US,UT,DRAPER,match,variant
+39,fdic,L039,Synchrony Bank,US,UT,DRAPER,cfpb,R039,SYNCHRONY BANK INC,US,,,match,variant
+40,fdic,L040,Synchrony Bank,US,UT,DRAPER,gleif,R040,Synchrony Bank.,US,UT,DRAPER,match,variant
+41,fdic,L041,"Citizens Bank, National Association",US,RI,PROVIDENCE,gleif,R041,"CITIZENS BANK, N.A.",US,RI,PROVIDENCE,match,variant
+42,fdic,L042,"Citizens Bank, National Association",US,RI,PROVIDENCE,cfpb,R042,CITIZENS BANK NA,US,,,match,variant
+43,fdic,L043,"Citizens Bank, National Association",US,RI,PROVIDENCE,gleif,R043,Citizens Bank National Association,US,RI,PROVIDENCE,match,variant
+44,fdic,L044,"Fifth Third Bank, National Association",US,OH,CINCINNATI,gleif,R044,"FIFTH THIRD BANK, N.A.",US,OH,CINCINNATI,match,variant
+45,fdic,L045,"Fifth Third Bank, National Association",US,OH,CINCINNATI,cfpb,R045,FIFTH THIRD BANK NATIONAL ASSOCIATION,US,,,match,variant
+46,fdic,L046,"Fifth Third Bank, National Association",US,OH,CINCINNATI,gleif,R046,Fifth Third Bank NA,US,OH,CINCINNATI,match,variant
+47,fdic,L047,KeyBank National Association,US,OH,CLEVELAND,gleif,R047,KEYBANK NATIONAL ASSOCIATION,US,OH,CLEVELAND,match,variant
+48,fdic,L048,KeyBank National Association,US,OH,CLEVELAND,cfpb,R048,KEYBANK NA,US,,,match,variant
+49,fdic,L049,KeyBank National Association,US,OH,CLEVELAND,gleif,R049,KeyBank N.A.,US,OH,CLEVELAND,match,variant
+50,fdic,L050,Regions Bank,US,AL,BIRMINGHAM,gleif,R050,REGIONS BANK,US,AL,BIRMINGHAM,match,variant
+51,fdic,L051,Regions Bank,US,AL,BIRMINGHAM,cfpb,R051,"Regions Bank, Inc.",US,,,match,variant
+52,fdic,L052,Regions Bank,US,AL,BIRMINGHAM,gleif,R052,Regions Bank Corp.,US,AL,BIRMINGHAM,match,variant
+53,fdic,L053,Huntington National Bank,US,OH,COLUMBUS,gleif,R053,THE HUNTINGTON NATIONAL BANK,US,OH,COLUMBUS,match,variant
+54,fdic,L054,Huntington National Bank,US,OH,COLUMBUS,cfpb,R054,HUNTINGTON NATIONAL BANK,US,,,match,variant
+55,fdic,L055,Huntington National Bank,US,OH,COLUMBUS,gleif,R055,"Huntington National Bank, The",US,OH,COLUMBUS,match,variant
+56,fdic,L056,Navy Federal Credit Union,US,VA,VIENNA,gleif,R056,NAVY FEDERAL CREDIT UNION,US,VA,VIENNA,match,variant
+57,fdic,L057,Navy Federal Credit Union,US,VA,VIENNA,cfpb,R057,Navy Federal Credit Union.,US,,,match,variant
+58,fdic,L058,Navy Federal Credit Union,US,VA,VIENNA,gleif,R058,Navy Federal Credit Union Inc,US,VA,VIENNA,match,variant
+59,fdic,L059,"Santander Bank, N.A.",US,DE,WILMINGTON,gleif,R059,"SANTANDER BANK, NATIONAL ASSOCIATION",US,DE,WILMINGTON,match,variant
+60,fdic,L060,"Santander Bank, N.A.",US,DE,WILMINGTON,cfpb,R060,SANTANDER BANK NA,US,,,match,variant
+61,fdic,L061,"Santander Bank, N.A.",US,DE,WILMINGTON,gleif,R061,Santander Bank N.A.,US,DE,WILMINGTON,match,variant
+62,fdic,L062,"Wells Fargo Bank, National Association",US,SD,SIOUX FALLS,cfpb,R062,WELLS FARGO BNAK NA,US,,,match,typo
+63,fdic,L063,"JPMorgan Chase Bank, National Association",US,OH,COLUMBUS,cfpb,R063,JP MORGAN CHASE BANK NA,US,,,match,typo
+64,fdic,L064,"Bank of America, National Association",US,NC,CHARLOTTE,cfpb,R064,BANK OF AMERCIA NA,US,,,match,typo
+65,fdic,L065,"Citibank, N.A.",US,SD,SIOUX FALLS,cfpb,R065,CITIBANK N A,US,,,match,typo
+66,fdic,L066,Synchrony Bank,US,UT,DRAPER,cfpb,R066,SYNCHRONEY BANK,US,,,match,typo
+67,fdic,L067,Discover Bank,US,DE,GREENWOOD,cfpb,R067,DISCOVER BANKK,US,,,match,typo
+68,fdic,L068,Navy Federal Credit Union,US,VA,VIENNA,cfpb,R068,NAVY FEDERAL CREDIT UNOIN,US,,,match,typo
+69,fdic,L069,KeyBank National Association,US,OH,CLEVELAND,cfpb,R069,KEY BANK NATIONAL ASSOCIATION,US,,,match,typo
+70,fdic,L070,Regions Bank,US,AL,BIRMINGHAM,cfpb,R070,REGION BANK,US,,,match,typo
+71,fdic,L071,"Santander Bank, N.A.",US,DE,WILMINGTON,cfpb,R071,SANTANDAR BANK NA,US,,,match,typo
+72,dld_developer,L072,EMAAR PROPERTIES PJSC,AE,DUBAI,DUBAI,gleif,R072,Emaar Properties P.J.S.C.,AE,DUBAI,DUBAI,match,variant
+73,dld_developer,L073,EMAAR PROPERTIES PJSC,AE,DUBAI,DUBAI,dld_office,R073,Emaar Properties,AE,DUBAI,DUBAI,match,variant
+74,dld_developer,L074,DAMAC PROPERTIES CO. LLC,AE,DUBAI,DUBAI,gleif,R074,DAMAC Properties Co LLC,AE,DUBAI,DUBAI,match,variant
+75,dld_developer,L075,DAMAC PROPERTIES CO. LLC,AE,DUBAI,DUBAI,dld_office,R075,Damac Properties,AE,DUBAI,DUBAI,match,variant
+76,dld_developer,L076,NAKHEEL PJSC,AE,DUBAI,DUBAI,gleif,R076,Nakheel P.J.S.C,AE,DUBAI,DUBAI,match,variant
+77,dld_developer,L077,NAKHEEL PJSC,AE,DUBAI,DUBAI,dld_office,R077,NAKHEEL,AE,DUBAI,DUBAI,match,variant
+78,dld_developer,L078,SOBHA LLC,AE,DUBAI,DUBAI,gleif,R078,Sobha L.L.C.,AE,DUBAI,DUBAI,match,variant
+79,dld_developer,L079,SOBHA LLC,AE,DUBAI,DUBAI,dld_office,R079,Sobha,AE,DUBAI,DUBAI,match,variant
+80,dld_developer,L080,AZIZI DEVELOPMENTS LLC,AE,DUBAI,DUBAI,gleif,R080,Azizi Developments L.L.C,AE,DUBAI,DUBAI,match,variant
+81,dld_developer,L081,AZIZI DEVELOPMENTS LLC,AE,DUBAI,DUBAI,dld_office,R081,AZIZI DEVELOPMENTS,AE,DUBAI,DUBAI,match,variant
+82,dld_developer,L082,DUBAI PROPERTIES GROUP LLC,AE,DUBAI,DUBAI,gleif,R082,Dubai Properties Group L.L.C.,AE,DUBAI,DUBAI,match,variant
+83,dld_developer,L083,DUBAI PROPERTIES GROUP LLC,AE,DUBAI,DUBAI,dld_office,R083,Dubai Properties Group,AE,DUBAI,DUBAI,match,variant
+84,dld_developer,L084,MERAAS DEVELOPMENT LLC,AE,DUBAI,DUBAI,gleif,R084,Meraas Development L.L.C.,AE,DUBAI,DUBAI,match,variant
+85,dld_developer,L085,MERAAS DEVELOPMENT LLC,AE,DUBAI,DUBAI,dld_office,R085,MERAAS DEVELOPMENT,AE,DUBAI,DUBAI,match,variant
+86,dld_developer,L086,ELLINGTON PROPERTIES DEVELOPMENT LLC,AE,DUBAI,DUBAI,gleif,R086,Ellington Properties Development L.L.C,AE,DUBAI,DUBAI,match,variant
+87,dld_developer,L087,ELLINGTON PROPERTIES DEVELOPMENT LLC,AE,DUBAI,DUBAI,dld_office,R087,Ellington Properties Development,AE,DUBAI,DUBAI,match,variant
+88,dld_office,L088,BETTERHOMES LLC,AE,DUBAI,DUBAI,gleif,R088,Betterhomes L.L.C.,AE,DUBAI,DUBAI,match,variant
+89,dld_office,L089,BETTERHOMES LLC,AE,DUBAI,DUBAI,dld_developer,R089,BETTERHOMES,AE,DUBAI,DUBAI,match,variant
+90,dld_office,L090,ALLSOPP & ALLSOPP REAL ESTATE BROKERS LLC,AE,DUBAI,DUBAI,gleif,R090,Allsopp and Allsopp Real Estate Brokers L.L.C.,AE,DUBAI,DUBAI,match,variant
+91,dld_office,L091,ALLSOPP & ALLSOPP REAL ESTATE BROKERS LLC,AE,DUBAI,DUBAI,dld_developer,R091,ALLSOPP AND ALLSOPP REAL ESTATE BROKERS,AE,DUBAI,DUBAI,match,variant
+92,dld_office,L092,FAM PROPERTIES LLC,AE,DUBAI,DUBAI,gleif,R092,FAM Properties L.L.C,AE,DUBAI,DUBAI,match,variant
+93,dld_office,L093,FAM PROPERTIES LLC,AE,DUBAI,DUBAI,dld_developer,R093,Fam Properties,AE,DUBAI,DUBAI,match,variant
+94,dld_office,L094,DRIVEN PROPERTIES LLC,AE,DUBAI,DUBAI,gleif,R094,Driven Properties L.L.C.,AE,DUBAI,DUBAI,match,variant
+95,dld_office,L095,DRIVEN PROPERTIES LLC,AE,DUBAI,DUBAI,dld_developer,R095,DRIVEN PROPERTIES,AE,DUBAI,DUBAI,match,variant
+96,dld_office,L096,HAUS & HAUS REAL ESTATE LLC,AE,DUBAI,DUBAI,gleif,R096,Haus and Haus Real Estate L.L.C.,AE,DUBAI,DUBAI,match,variant
+97,dld_office,L097,HAUS & HAUS REAL ESTATE LLC,AE,DUBAI,DUBAI,dld_developer,R097,HAUS AND HAUS REAL ESTATE,AE,DUBAI,DUBAI,match,variant
+98,dld_office,L098,PROVIDENT REAL ESTATE LLC,AE,DUBAI,DUBAI,gleif,R098,Provident Real Estate L.L.C,AE,DUBAI,DUBAI,match,variant
+99,dld_office,L099,PROVIDENT REAL ESTATE LLC,AE,DUBAI,DUBAI,dld_developer,R099,Provident Real Estate,AE,DUBAI,DUBAI,match,variant
+100,dld_office,L100,ESPACE REAL ESTATE LLC,AE,DUBAI,DUBAI,gleif,R100,Espace Real Estate L.L.C.,AE,DUBAI,DUBAI,match,variant
+101,dld_office,L101,ESPACE REAL ESTATE LLC,AE,DUBAI,DUBAI,dld_developer,R101,ESPACE REAL ESTATE,AE,DUBAI,DUBAI,match,variant
+102,fdic,L102,First National Bank of Omaha,US,NE,OMAHA,gleif,R102,First National Bank of Pennsylvania,US,PA,HERMITAGE,no_match,shared_first_token
+103,fdic,L103,First National Bank of Omaha,US,NE,OMAHA,gleif,R103,First National Bank Texas,US,TX,KILLEEN,no_match,shared_first_token
+104,fdic,L104,First National Bank of Pennsylvania,US,PA,HERMITAGE,gleif,R104,First National Bank Alaska,US,AK,ANCHORAGE,no_match,shared_first_token
+105,fdic,L105,First Citizens Bank & Trust Company,US,NC,RALEIGH,gleif,R105,First Citizens National Bank,US,TN,DYERSBURG,no_match,shared_first_token
+106,fdic,L106,First Horizon Bank,US,TN,MEMPHIS,gleif,R106,First Hawaiian Bank,US,HI,HONOLULU,no_match,shared_first_token
+107,fdic,L107,First Republic Bank,US,CA,SAN FRANCISCO,gleif,R107,First Interstate Bank,US,MT,BILLINGS,no_match,shared_first_token
+108,fdic,L108,First Bank,US,NC,SOUTHERN PINES,gleif,R108,First Merchants Bank,US,IN,MUNCIE,no_match,shared_first_token
+109,fdic,L109,"Citizens Bank, N.A.",US,RI,PROVIDENCE,gleif,R109,Citizens Business Bank,US,CA,ONTARIO,no_match,shared_first_token
+110,fdic,L110,"Citizens Bank, N.A.",US,RI,PROVIDENCE,gleif,R110,Citizens First Bank,US,FL,THE VILLAGES,no_match,shared_first_token
+111,fdic,L111,"Bank of America, N.A.",US,NC,CHARLOTTE,gleif,R111,Bank of Hawaii,US,HI,HONOLULU,no_match,shared_first_token
+112,fdic,L112,"Bank of America, N.A.",US,NC,CHARLOTTE,gleif,R112,Bank of the West,US,CA,SAN FRANCISCO,no_match,shared_first_token
+113,fdic,L113,Bank of the West,US,CA,SAN FRANCISCO,gleif,R113,Bank of the Ozarks,US,AR,LITTLE ROCK,no_match,shared_first_token
+114,fdic,L114,Bank OZK,US,AR,LITTLE ROCK,gleif,R114,Bank of Oklahoma,US,OK,TULSA,no_match,shared_first_token
+115,fdic,L115,"Capital One, N.A.",US,VA,MC LEAN,gleif,R115,"Capital Bank, N.A.",US,MD,ROCKVILLE,no_match,shared_first_token
+116,fdic,L116,"Capital One, N.A.",US,VA,MC LEAN,gleif,R116,Capitol Federal Savings Bank,US,KS,TOPEKA,no_match,shared_first_token
+117,fdic,L117,"Wells Fargo Bank, N.A.",US,SD,SIOUX FALLS,gleif,R117,Wells Bank,US,IA,PLATTE CITY,no_match,shared_first_token
+118,fdic,L118,Huntington National Bank,US,OH,COLUMBUS,gleif,R118,Huntingdon Valley Bank,US,PA,DOYLESTOWN,no_match,shared_first_token
+119,fdic,L119,"TD Bank, N.A.",US,DE,WILMINGTON,gleif,R119,"TBK Bank, SSB",US,TX,DALLAS,no_match,shared_first_token
+120,fdic,L120,"PNC Bank, N.A.",US,DE,WILMINGTON,gleif,R120,PlainsCapital Bank,US,TX,DALLAS,no_match,shared_first_token
+121,fdic,L121,Regions Bank,US,AL,BIRMINGHAM,gleif,R121,Republic Bank,US,KY,LOUISVILLE,no_match,shared_first_token
+122,fdic,L122,Ally Bank,US,UT,SANDY,gleif,R122,Alliance Bank,US,MN,CAPE GIRARDEAU,no_match,shared_first_token
+123,fdic,L123,Discover Bank,US,DE,GREENWOOD,gleif,R123,Discovery Federal Credit Union,US,PA,WYOMISSING,no_match,shared_first_token
+124,fdic,L124,Synchrony Bank,US,UT,DRAPER,gleif,R124,Symphony Bank,US,OH,DAYTON,no_match,shared_first_token
+125,fdic,L125,Goldman Sachs Bank USA,US,NY,NEW YORK,gleif,R125,"Golden Bank, N.A.",US,TX,HOUSTON,no_match,shared_first_token
+126,fdic,L126,Navy Federal Credit Union,US,VA,VIENNA,gleif,R126,Navy Army Community Credit Union,US,TX,CORPUS CHRISTI,no_match,shared_first_token
+127,fdic,L127,"Fifth Third Bank, N.A.",US,OH,CINCINNATI,gleif,R127,Fifth District Savings Bank,US,LA,NEW ORLEANS,no_match,shared_first_token
+128,fdic,L128,KeyBank N.A.,US,OH,CLEVELAND,gleif,R128,Key Community Bank,US,MN,INVER GROVE HEIGHTS,no_match,shared_first_token
+129,fdic,L129,U.S. Bank N.A.,US,OH,CINCINNATI,gleif,R129,US Century Bank,US,FL,MIAMI,no_match,shared_first_token
+130,fdic,L130,"Santander Bank, N.A.",US,DE,WILMINGTON,gleif,R130,Santa Cruz County Bank,US,CA,SANTA CRUZ,no_match,shared_first_token
+131,fdic,L131,Truist Bank,US,NC,CHARLOTTE,gleif,R131,Trustmark National Bank,US,MS,JACKSON,no_match,shared_first_token
+132,fdic,L132,"JPMorgan Chase Bank, N.A.",US,OH,COLUMBUS,gleif,R132,Chase Bank of Texas,US,TX,HOUSTON,no_match,shared_first_token
+133,fdic,L133,"Citibank, N.A.",US,SD,SIOUX FALLS,gleif,R133,City National Bank,US,CA,LOS ANGELES,no_match,shared_first_token
+134,fdic,L134,American Express National Bank,US,UT,SANDY,gleif,R134,American National Bank,US,NE,OMAHA,no_match,shared_first_token
+135,fdic,L135,American Express National Bank,US,UT,SANDY,gleif,R135,"American Bank, N.A.",US,TX,CORPUS CHRISTI,no_match,shared_first_token
+136,fdic,L136,Comerica Bank,US,TX,DALLAS,gleif,R136,Commerce Bank,US,MO,KANSAS CITY,no_match,shared_first_token
+137,fdic,L137,Frost Bank,US,TX,SAN ANTONIO,gleif,R137,Frontier Bank,US,NE,LINCOLN,no_match,shared_first_token
+138,fdic,L138,"Zions Bancorporation, N.A.",US,UT,SALT LAKE CITY,gleif,R138,Zion National Bank,US,UT,SPRINGDALE,no_match,shared_first_token
+139,fdic,L139,"Associated Bank, N.A.",US,WI,GREEN BAY,gleif,R139,Associated Credit Union,US,GA,NORCROSS,no_match,shared_first_token
+140,fdic,L140,"Webster Bank, N.A.",US,CT,WATERBURY,gleif,R140,Webster City Federal Bank,US,IA,WEBSTER CITY,no_match,shared_first_token
+141,fdic,L141,Valley National Bank,US,NJ,WAYNE,gleif,R141,Valley Bank of Nevada,US,NV,LAS VEGAS,no_match,shared_first_token
+142,fdic,L142,BMO Bank N.A.,US,IL,CHICAGO,gleif,R142,BMW Bank of North America,US,UT,SALT LAKE CITY,no_match,shared_first_token
+143,fdic,L143,"Charles Schwab Bank, SSB",US,TX,WESTLAKE,gleif,R143,Charles River Bank,US,MA,MEDWAY,no_match,shared_first_token
+144,fdic,L144,"Morgan Stanley Bank, N.A.",US,UT,SALT LAKE CITY,gleif,R144,Morgan Bank,US,OR,PORTLAND,no_match,shared_first_token
+145,fdic,L145,State Street Bank and Trust Company,US,MA,BOSTON,gleif,R145,State Bank of India,US,NY,NEW YORK,no_match,shared_first_token
+146,fdic,L146,Northern Trust Company,US,IL,CHICAGO,gleif,R146,Northern Bank & Trust Company,US,MA,WOBURN,no_match,shared_first_token
+147,fdic,L147,"Flagstar Bank, N.A.",US,NY,HICKSVILLE,gleif,R147,Flag Bank,US,GA,ATLANTA,no_match,shared_first_token
+148,fdic,L148,Western Alliance Bank,US,AZ,PHOENIX,gleif,R148,Western Bank,US,NM,LORDSBURG,no_match,shared_first_token
+149,fdic,L149,East West Bank,US,CA,PASADENA,gleif,R149,Eastern Bank,US,MA,BOSTON,no_match,shared_first_token
+150,fdic,L150,Cullen/Frost Bankers,US,TX,SAN ANTONIO,gleif,R150,Cullman Bank,US,AL,CULLMAN,no_match,shared_first_token
+151,cfpb,L151,FIRST NATIONAL BANK OF OMAHA,US,,,fdic,R151,First National Bank of Pennsylvania,US,PA,HERMITAGE,no_match,shared_first_token_no_location
+152,cfpb,L152,BANK OF HAWAII,US,,,fdic,R152,"Bank of America, N.A.",US,NC,CHARLOTTE,no_match,shared_first_token_no_location
+153,cfpb,L153,CAPITAL BANK NA,US,,,fdic,R153,"Capital One, N.A.",US,VA,MC LEAN,no_match,shared_first_token_no_location
+154,cfpb,L154,CITIZENS BUSINESS BANK,US,,,fdic,R154,"Citizens Bank, N.A.",US,RI,PROVIDENCE,no_match,shared_first_token_no_location
+155,cfpb,L155,FIRST HAWAIIAN BANK,US,,,fdic,R155,First Horizon Bank,US,TN,MEMPHIS,no_match,shared_first_token_no_location
+156,cfpb,L156,AMERICAN NATIONAL BANK,US,,,fdic,R156,American Express National Bank,US,UT,SANDY,no_match,shared_first_token_no_location
+157,cfpb,L157,COMMERCE BANK,US,,,fdic,R157,Comerica Bank,US,TX,DALLAS,no_match,shared_first_token_no_location
+158,cfpb,L158,FRONTIER BANK,US,,,fdic,R158,Frost Bank,US,TX,SAN ANTONIO,no_match,shared_first_token_no_location
+159,cfpb,L159,CITY NATIONAL BANK,US,,,fdic,R159,"Citibank, N.A.",US,SD,SIOUX FALLS,no_match,shared_first_token_no_location
+160,cfpb,L160,WELLS BANK,US,,,fdic,R160,"Wells Fargo Bank, N.A.",US,SD,SIOUX FALLS,no_match,shared_first_token_no_location
+161,dld_office,L161,EMIRATES NBD PROPERTIES LLC,AE,DUBAI,DUBAI,gleif,R161,Emirates Islamic Bank PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+162,dld_developer,L162,EMAAR PROPERTIES PJSC,AE,DUBAI,DUBAI,dld_developer,R162,EMAAR DEVELOPMENT PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+163,dld_developer,L163,DAMAC PROPERTIES CO. LLC,AE,DUBAI,DUBAI,dld_office,R163,DAMAC MAISON REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+164,dld_developer,L164,DUBAI PROPERTIES GROUP LLC,AE,DUBAI,DUBAI,dld_developer,R164,DUBAI HOLDING LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+165,dld_developer,L165,DUBAI PROPERTIES GROUP LLC,AE,DUBAI,DUBAI,gleif,R165,Dubai Investments PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+166,dld_developer,L166,AZIZI DEVELOPMENTS LLC,AE,DUBAI,DUBAI,dld_office,R166,AZIZ REAL ESTATE BROKERS LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+167,dld_developer,L167,SOBHA LLC,AE,DUBAI,DUBAI,dld_developer,R167,SOBHA REALTY HOLDINGS LTD,AE,DUBAI,DUBAI,no_match,shared_first_token
+168,dld_developer,L168,NAKHEEL PJSC,AE,DUBAI,DUBAI,dld_office,R168,NAKHLA REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+169,dld_developer,L169,MERAAS DEVELOPMENT LLC,AE,DUBAI,DUBAI,dld_developer,R169,MERAAS HOLDING LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+170,dld_office,L170,BETTERHOMES LLC,AE,DUBAI,DUBAI,dld_office,R170,BETTER LIVING REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+171,dld_office,L171,FAM PROPERTIES LLC,AE,DUBAI,DUBAI,dld_office,R171,FAMILY HOMES REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+172,dld_office,L172,DRIVEN PROPERTIES LLC,AE,DUBAI,DUBAI,dld_office,R172,DRIVEN FORBES GLOBAL PROPERTIES LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+173,dld_office,L173,HAUS & HAUS REAL ESTATE LLC,AE,DUBAI,DUBAI,dld_office,R173,HAUSER REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+174,dld_office,L174,PROVIDENT REAL ESTATE LLC,AE,DUBAI,DUBAI,dld_office,R174,PROVIDENCE REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+175,dld_office,L175,ESPACE REAL ESTATE LLC,AE,DUBAI,DUBAI,dld_office,R175,SPACE REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+176,dld_office,L176,ALLSOPP & ALLSOPP REAL ESTATE BROKERS LLC,AE,DUBAI,DUBAI,dld_office,R176,ALL STAR REAL ESTATE BROKERS LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+177,dld_developer,L177,ELLINGTON PROPERTIES DEVELOPMENT LLC,AE,DUBAI,DUBAI,dld_developer,R177,ELLINGTON HOLDINGS LTD,AE,DUBAI,DUBAI,no_match,shared_first_token
+178,gleif,L178,Emirates NBD Bank (P.J.S.C),AE,DUBAI,DUBAI,gleif,R178,Emirates Islamic Bank PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+179,gleif,L179,Emirates NBD Bank (P.J.S.C),AE,DUBAI,DUBAI,gleif,R179,Emirates Investment Bank PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+180,gleif,L180,Dubai Islamic Bank PJSC,AE,DUBAI,DUBAI,gleif,R180,Dubai Commercial Bank PSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+181,gleif,L181,Abu Dhabi Commercial Bank PJSC,AE,DUBAI,DUBAI,gleif,R181,Abu Dhabi Islamic Bank PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+182,gleif,L182,Mashreqbank PSC,AE,DUBAI,DUBAI,gleif,R182,Mashreq Al Islami Finance Company PJSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+183,gleif,L183,First Abu Dhabi Bank PJSC,AE,DUBAI,DUBAI,gleif,R183,Abu Dhabi First Holdings LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+184,gleif,L184,Commercial Bank of Dubai PSC,AE,DUBAI,DUBAI,gleif,R184,Commercial Bank International PSC,AE,DUBAI,DUBAI,no_match,shared_first_token
+185,dld_developer,L185,SELECT GROUP LLC,AE,DUBAI,DUBAI,dld_developer,R185,SELECT PROPERTY LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+186,dld_developer,L186,OMNIYAT PROPERTIES LLC,AE,DUBAI,DUBAI,dld_developer,R186,OMNI PROPERTIES LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+187,dld_developer,L187,DANUBE PROPERTIES LLC,AE,DUBAI,DUBAI,dld_developer,R187,DANUBE BUILDING MATERIALS FZCO,AE,DUBAI,DUBAI,no_match,shared_first_token
+188,dld_developer,L188,BINGHATTI DEVELOPERS FZE,AE,DUBAI,DUBAI,dld_developer,R188,BINGHATTI HOLDING LTD,AE,DUBAI,DUBAI,no_match,shared_first_token
+189,dld_developer,L189,DEYAAR DEVELOPMENT PJSC,AE,DUBAI,DUBAI,dld_developer,R189,DEYAR REAL ESTATE LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+190,dld_developer,L190,UNION PROPERTIES PJSC,AE,DUBAI,DUBAI,dld_developer,R190,UNITED PROPERTIES LLC,AE,DUBAI,DUBAI,no_match,shared_first_token
+191,fdic,L191,"Wells Fargo Bank, N.A.",US,SD,SIOUX FALLS,gleif,R191,"JPMorgan Chase Bank, N.A.",US,OH,COLUMBUS,no_match,unrelated
+192,fdic,L192,"Citibank, N.A.",US,SD,SIOUX FALLS,gleif,R192,Discover Bank,US,DE,GREENWOOD,no_match,unrelated
+193,fdic,L193,Ally Bank,US,UT,SANDY,gleif,R193,Synchrony Bank,US,UT,DRAPER,no_match,unrelated
+194,fdic,L194,Truist Bank,US,NC,CHARLOTTE,gleif,R194,"Bank of America, N.A.",US,NC,CHARLOTTE,no_match,unrelated
+195,fdic,L195,"PNC Bank, N.A.",US,DE,WILMINGTON,gleif,R195,"TD Bank, N.A.",US,DE,WILMINGTON,no_match,unrelated
+196,fdic,L196,Regions Bank,US,AL,BIRMINGHAM,gleif,R196,"Fifth Third Bank, N.A.",US,OH,CINCINNATI,no_match,unrelated
+197,fdic,L197,Goldman Sachs Bank USA,US,NY,NEW YORK,gleif,R197,"Capital One, N.A.",US,VA,MC LEAN,no_match,unrelated
+198,fdic,L198,KeyBank N.A.,US,OH,CLEVELAND,gleif,R198,Huntington National Bank,US,OH,COLUMBUS,no_match,unrelated
+199,fdic,L199,"Santander Bank, N.A.",US,DE,WILMINGTON,gleif,R199,"Citizens Bank, N.A.",US,RI,PROVIDENCE,no_match,unrelated
+200,fdic,L200,Navy Federal Credit Union,US,VA,VIENNA,gleif,R200,U.S. Bank N.A.,US,OH,CINCINNATI,no_match,unrelated

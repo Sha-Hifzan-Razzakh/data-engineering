@@ -1,0 +1,96 @@
+# specs/E1-uae-bank/P2-orchestration/cfpb/pipeline.yaml
+# CFPB consumer complaints: full CSV for the first load, then a daily rolling 30-day re-pull
+# from the search API (company responses fill in after publication), MERGE on complaint_id.
+version: 2
+pipeline:
+  id: e1_p2_cfpb
+  owner: hifzan
+  description: CFPB consumer complaints into silver.complaint, gold.fact_complaint and gold.agg_complaint_month
+  tags: [epic:e1, p2, cfpb]
+
+source:
+  type: http_json
+  http:
+    base_url: https://www.consumerfinance.gov
+    rate_limit: {per_second: 2, burst: 2}
+    timeout: 60
+    headers: {User-Agent: "e1-bank-data-platform (portfolio project)"}
+  bulk:
+    url: https://files.consumerfinance.gov/ccdb/complaints.csv.zip
+    member: complaints.csv
+
+defaults:
+  load_type: full
+  merge: {newer_wins_column: _src_updated_at, delete_mode: none}
+  quarantine: {threshold: 0.01, on_breach: return_code_3}
+  schema_drift: {new_nullable_column: warn, dropped_or_retyped: fail}
+
+entities:
+  - name: complaint
+    source_table: complaints
+    bronze: bronze.cfpb__complaint
+    silver: silver.complaint
+    primary_key: [complaint_id]
+    dedup_order: [_src_updated_at desc]          # C01: one row per complaint_id, newest wins
+    http:
+      endpoint: /data-research/consumer-complaints/search/api/v1/
+      params: {format: json, no_aggs: "true", sort: created_date_desc}
+      records_path: hits.hits
+      record_path: _source
+      total_path: hits.total.value
+      pagination: {strategy: offset, page_size: 1000, offset_param: frm, limit_param: size}
+      date_slicing:
+        from_param: date_received_min
+        to_param: date_received_max
+        rolling_days: 30
+        step: 7d
+        overlap: 1d
+      dedup_keys: [complaint_id]
+      # Search API names that differ from the CSV headers (canonical: api field).
+      # Confirm on the first real pull; the drift snapshot flags anything new.
+      field_map:
+        consumer_complaint_narrative: complaint_what_happened
+        company_response_to_consumer: company_response
+        timely_response: timely
+    bulk:
+      field_map: {}                               # CSV headers, snake_cased, are the canonical names
+    columns:
+      - {source: complaint_id, target: complaint_id, type: bigint, nullable: false}
+      - {source: date_received, target: date_received, type: date, nullable: false, transform: parse_date}
+      - {source: date_sent_to_company, target: date_sent_to_company, type: date, transform: parse_date}
+      - {source: product, target: product, type: text, nullable: false, transform: blank_to_null}
+      - {source: sub_product, target: sub_product, type: text, transform: blank_to_null}
+      - {source: issue, target: issue, type: text, nullable: false, transform: blank_to_null}
+      - {source: sub_issue, target: sub_issue, type: text, transform: blank_to_null}
+      - {source: consumer_complaint_narrative, target: narrative, type: text, transform: blank_to_null, pii: true}
+      - {source: consumer_complaint_narrative, target: has_narrative, type: boolean, nullable: false, transform: not_blank}
+      - {source: company_public_response, target: company_public_response, type: text, transform: blank_to_null}
+      - {source: company, target: company_name, type: text, nullable: false, transform: blank_to_null}
+      - {source: state, target: state, type: char(2), transform: upper}
+      - {source: zip_code, target: zip_code, type: text, transform: blank_to_null}
+      - {source: tags, target: tags, type: "text[]", transform: split_list}
+      - {source: consumer_consent_provided, target: consent_provided, type: text, transform: blank_to_null}
+      - {source: submitted_via, target: submitted_via, type: text, nullable: false, transform: blank_to_null}
+      - {source: company_response_to_consumer, target: company_response, type: text, transform: blank_to_null}
+      - {source: timely_response, target: timely_response, type: boolean, transform: yes_no}
+      - {source: consumer_disputed, target: consumer_disputed, type: boolean, transform: yes_no}
+    checks:
+      - id: C02
+        expression: "date_received <= ({interval_end})::date"
+        reason: date_received is after the interval end
+
+gold:
+  - table: gold.fact_complaint
+    kind: transaction_fact
+    grain: [complaint_id]
+    ddl: sql/e1/p2/gold/ddl/001_fact_complaint.sql
+    build: sql/e1/p2/gold/refresh/fact_complaint.sql
+    depends_on: [silver.complaint]
+  - table: gold.agg_complaint_month
+    kind: aggregate
+    grain: [counterparty_sk, product, month_start]
+    ddl: sql/e1/p2/gold/ddl/002_agg_complaint_month.sql
+    build: sql/e1/p2/gold/refresh/agg_complaint_month.sql
+    depends_on: [gold.fact_complaint]
+
+alerts: {on_failure: [log, alert], on_quality_breach: [log, alert]}

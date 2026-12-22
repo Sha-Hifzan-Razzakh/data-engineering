@@ -1,0 +1,19 @@
+{
+  "type": "record",
+  "name": "CoinbaseTrade",
+  "namespace": "e1bank.market",
+  "doc": "One Coinbase Advanced Trade market trade, flattened from market_trades events (key product_id). Spec: P4 columns tab, market.coinbase.trades.",
+  "fields": [
+    {"name": "trade_id", "type": "string", "doc": "With product_id, the dedup key"},
+    {"name": "product_id", "type": "string", "doc": "Kafka key"},
+    {"name": "price", "type": {"type": "bytes", "logicalType": "decimal", "precision": 18, "scale": 8}, "doc": "Above zero (K04)"},
+    {"name": "size", "type": {"type": "bytes", "logicalType": "decimal", "precision": 28, "scale": 10}, "doc": "Above zero"},
+    {"name": "maker_side", "type": "string", "doc": "BUY or SELL (maker side)"},
+    {"name": "trade_ts", "type": {"type": "long", "logicalType": "timestamp-micros"}, "doc": "Trade time, UTC"},
+    {"name": "message_ts", "type": {"type": "long", "logicalType": "timestamp-micros"}, "doc": "Envelope timestamp"},
+    {"name": "received_ts", "type": {"type": "long", "logicalType": "timestamp-micros"}, "doc": "Producer clock, for feed latency"},
+    {"name": "sequence_num", "type": "long", "doc": "Envelope sequence_num"},
+    {"name": "event_type", "type": "string", "doc": "snapshot or update"},
+    {"name": "connection_id", "type": {"type": "string", "logicalType": "uuid"}, "doc": "New per websocket session; with sequence_num it locates gaps"}
+  ]
+}

@@ -1,0 +1,237 @@
+# Databricks Asset Bundle for P3, the treasury lakehouse (E1-PR-20).
+# Implemented: download_and_verify (PR-20) -> bronze_autoloader (PR-21) -> silver_trades (PR-22)
+# -> gold_market (PR-23) -> optimize (PR-24). Weekly job: VACUUM + busiest-day benchmark
+# (PR-24). Manual job: restore a table to an earlier version (PR-24).
+bundle:
+  name: e1-p3-treasury-lakehouse
+
+variables:
+  catalog:
+    # No default: every target names its Terraform catalog (e1_bank_dev, e1_bank_prod), so a
+    # new target without one fails at deploy instead of writing to a catalog that doesn't exist.
+    description: Unity Catalog catalog for this target (set per target)
+  max_files:
+    description: Quota guard, maximum files downloaded per run
+    default: "10"
+  salt_buckets:
+    description: Salted two-stage daily aggregates in gold (ADR-020); "0" turns salting off
+    default: "8"
+  retention_hours:
+    description: VACUUM retention; 168 (7 days) is the minimum the task accepts
+    default: "168"
+
+artifacts:
+  repo_wheel:
+    type: whl
+    path: ../..  # repo root: packages e1 and de_core
+    build: python -m build --wheel
+
+resources:
+  jobs:
+    e1_p3_daily:
+      name: e1_p3_daily
+      schedule:
+        quartz_cron_expression: "0 0 9 * * ?"  # 09:00 Dubai, gold by 10:00
+        timezone_id: Asia/Dubai
+      max_concurrent_runs: 1
+      timeout_seconds: 3600  # stop any run that passes 60 minutes
+      tags:
+        epic: e1
+        project: p3
+      parameters:
+        - name: symbols
+          default: BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT
+        - name: mode
+          default: daily  # daily | monthly_backfill
+        - name: month
+          default: ""  # YYYY-MM for monthly_backfill; one month per run
+        - name: reprocess
+          default: "false"  # "true": silver re-checks open quarantine rows instead of loading
+      environments:
+        - environment_key: p3_env
+          spec:
+            environment_version: "2"
+            dependencies:
+              - ../../dist/*.whl
+              - httpx>=0.27
+      tasks:
+        - task_key: download_and_verify
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/01_download_verify.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --mode
+              - "{{job.parameters.mode}}"
+              - --month
+              - "{{job.parameters.month}}"
+              - --max-files
+              - ${var.max_files}
+        - task_key: bronze_autoloader
+          depends_on:
+            - task_key: download_and_verify
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/02_bronze_autoloader.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        # silver_trades exits 2 when another P3 run is active (ctl.p3_run): a non-zero exit fails
+        # the task, so gold_market and optimize are skipped. Script tasks can't set the task
+        # values an If/else condition_task would need, so there is no cleaner "skipped" ending.
+        - task_key: silver_trades
+          depends_on:
+            - task_key: bronze_autoloader
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/03_silver_trades.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --mode
+              - "{{job.parameters.mode}}"
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --reprocess
+              - "{{job.parameters.reprocess}}"
+        - task_key: gold_market
+          depends_on:
+            - task_key: silver_trades
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/04_gold_market.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --salt-buckets
+              - ${var.salt_buckets}
+        - task_key: optimize
+          depends_on:
+            - task_key: gold_market
+          environment_key: p3_env
+          max_retries: 1
+          min_retry_interval_millis: 120000
+          spark_python_task:
+            python_file: ./src/05_optimize.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --symbols
+              - "{{job.parameters.symbols}}"
+
+    e1_p3_weekly_maintenance:
+      name: e1_p3_weekly_maintenance
+      schedule:
+        quartz_cron_expression: "0 0 3 ? * SUN"  # 03:00 Dubai every Sunday
+        timezone_id: Asia/Dubai
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      tags:
+        epic: e1
+        project: p3
+      parameters:
+        - name: symbols
+          default: BTCUSDT,ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT
+        - name: allow_below_minimum
+          default: "false"  # "true" only for a supervised clean-up below 168 hours
+      environments:
+        - environment_key: p3_env
+          spec:
+            environment_version: "2"
+            dependencies:
+              - ../../dist/*.whl
+      tasks:
+        - task_key: vacuum_and_benchmark
+          environment_key: p3_env
+          spark_python_task:
+            python_file: ./src/06_weekly_maintenance.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --retention-hours
+              - ${var.retention_hours}
+              - --allow-below-minimum
+              - "{{job.parameters.allow_below_minimum}}"
+              - --symbols
+              - "{{job.parameters.symbols}}"
+              - --salt-buckets
+              - ${var.salt_buckets}
+
+    e1_p3_restore_table:
+      name: e1_p3_restore_table  # manual; dry run unless execute = "true"
+      max_concurrent_runs: 1
+      tags:
+        epic: e1
+        project: p3
+      parameters:
+        - name: table
+          default: silver.trade
+        - name: version
+          default: ""
+        - name: timestamp
+          default: ""
+        - name: steps_back
+          default: "1"
+        - name: execute
+          default: "false"
+      environments:
+        - environment_key: p3_env
+          spec:
+            environment_version: "2"
+            dependencies:
+              - ../../dist/*.whl
+      tasks:
+        - task_key: restore_table
+          environment_key: p3_env
+          spark_python_task:
+            python_file: ./src/07_restore_table.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --table
+              - "{{job.parameters.table}}"
+              - --version
+              - "{{job.parameters.version}}"
+              - --timestamp
+              - "{{job.parameters.timestamp}}"
+              - --steps-back
+              - "{{job.parameters.steps_back}}"
+              - --execute
+              - "{{job.parameters.execute}}"
+
+targets:
+  dev:
+    mode: development  # prefixes resource names and pauses schedules
+    default: true
+    variables:
+      catalog: e1_bank_dev
+  prod:
+    mode: production
+    variables:
+      catalog: e1_bank_prod
+      max_files: "25"
