@@ -213,7 +213,7 @@ def _inner_model(cfg: EmbeddingConfig, env: Mapping[str, str] | None) -> BaseEmb
         "llama_index.embeddings.openai_like", package="llama-index-embeddings-openai-like"
     )
     key = api_key(cfg.resolved_key_env, provider="openai_like", required=False, env=env)
-    model = mod.OpenAILikeEmbedding(
+    like: BaseEmbedding = mod.OpenAILikeEmbedding(
         model_name=cfg.model,
         api_base=cfg.base_url,
         dimensions=dims,
@@ -222,7 +222,7 @@ def _inner_model(cfg: EmbeddingConfig, env: Mapping[str, str] | None) -> BaseEmb
         embed_batch_size=cfg.batch_size,
         **options,
     )
-    return model
+    return like
 
 
 def cache_namespace(cfg: EmbeddingConfig) -> str:
