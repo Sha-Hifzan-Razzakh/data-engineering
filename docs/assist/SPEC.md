@@ -122,9 +122,10 @@ dates → ISO strings. Timestamps on the dataclasses are timezone-aware UTC `dat
 
 ### 4.1 The catalog
 
-`de_assist/data/catalog.py` holds one `QuerySpec` per query; the SQL lives next to it in
-`de_assist/data/sql/<name>.sql` (psycopg `%(param)s` placeholders, a single `SELECT`, no
-semicolons, no DDL/DML; a test parses every file and refuses anything else). Each spec has:
+`de_assist/data/catalog.py` holds one `QuerySpec` per query; the SQL is a Python string
+constant next to it (the wheel ships no `.sql` files) with psycopg `%(param)s` placeholders, a
+single `SELECT`/`WITH`, no semicolons, no DDL/DML; a test parses every query and refuses anything
+else. Each spec has:
 
 | Field | Meaning |
 |---|---|
@@ -134,10 +135,12 @@ semicolons, no DDL/DML; a test parses every file and refuses anything else). Eac
 | `columns` | output columns, in order |
 | `sources` | tables read (`ctl.run`, `gold.agg_complaint_month`) |
 | `grain` | "one row per pipeline per day" |
-| `as_of_sql` | file computing `data_as_of`, `business_as_of`, `run_ids` for the same params |
+| `as_of_sql` | SQL computing `data_as_of`, `business_as_of`, `run_ids` for the same params |
 | `pii` | `(pipeline_id, entity)` pairs whose `is_pii` columns to mask, or none |
 
-Time windows default to the last 7 days ending now; `as_of` (optional, any query with run history)
+Common params: `pipeline_id`, `entity`, `since`, `until`, `days` (default 7: the window is
+`[until - days, until]` when `since` is not given; `until` defaults to `as_of` or now), `as_of`,
+`status`, `limit` (default 500, at most 50000). Time windows default to the last 7 days ending now; `as_of` (optional, any query with run history)
 restricts reads to `started_at <= as_of` / `_updated_at <= as_of` so a question can be asked about
 the past. SCD2 tables (P5 golden records) read the version valid at `as_of`.
 
@@ -166,7 +169,7 @@ A query whose source table does not exist (a pipeline not deployed) returns an e
 
 ### 4.3 Execution
 
-`executor.run_query(conn, name, params, *, max_rows=500) -> QueryResult`:
+`executor.run_query(conn, name, params) -> QueryResult`:
 
 1. validate params with the spec's model (unknown names → `UnknownQuery`; bad params →
    `QueryParamsError`);
@@ -174,7 +177,9 @@ A query whose source table does not exist (a pipeline not deployed) returns an e
 3. mask PII columns; convert values with `jsonable`;
 4. run `as_of_sql` for `data_as_of`, `business_as_of`, `run_ids`; `analysed_at` = the time the
    query started;
-5. return at most `max_rows` rows (`row_count` keeps the full count, `truncated` is set).
+5. fetch `limit + 1` rows and return at most `limit` (`truncated` is set when there were more;
+   `row_count` is the number returned). Recipes pass a large `limit` (their inputs must be
+   complete); the analysis store keeps at most 500 rows per source and the prompt shows 50.
 
 `sql_sha256` is the sha256 of the SQL file, so a stored analysis records exactly what ran.
 
