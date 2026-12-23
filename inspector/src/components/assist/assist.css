@@ -1,0 +1,85 @@
+/* Assist pages (ASSIST-07): only what the shared styles do not have. Same tokens; status colours for statuses only. */
+
+/* evidence label chips in answer text: [D1] [M1] [S1] */
+.src-chip { display: inline-block; font-family: var(--mono); font-size: 11px; line-height: 16px; padding: 0 5px; margin: 0 1px; border-radius: 4px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--accent); cursor: pointer; vertical-align: 1px; }
+.src-chip:hover { border-color: var(--accent); }
+.src-chip.k-D { color: var(--series-1); }
+.src-chip.k-M { color: var(--series-3); }
+.src-chip.k-S { color: var(--series-4); }
+.src-chip.missing { color: var(--status-fail); border-style: dashed; cursor: default; }
+
+.answer-text { font-size: 14.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 8px; }
+.fig-bad { background: color-mix(in srgb, var(--status-warn) 18%, transparent); color: inherit; border-bottom: 2px dotted var(--status-warn); border-radius: 2px; padding: 0 1px; }
+
+/* the time strip: analysed at, data range, business time, requested as-of */
+.timestrip { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); margin: 8px 0; }
+.timestrip > span { display: inline-flex; gap: 6px; align-items: baseline; }
+.timestrip .k { color: var(--muted); }
+.timestrip .v { font-variant-numeric: tabular-nums; }
+
+/* source cards */
+.src-grid { display: grid; gap: 10px; }
+.src-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); scroll-margin-top: 16px; transition: box-shadow .3s, border-color .3s; min-width: 0; }
+.src-card.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.src-card > header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.src-card > header .label { font-family: var(--mono); font-weight: 700; font-size: 13px; }
+.src-card > header .right { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.src-card .stamps { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+.src-card .stamps b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+.src-card .params { font-size: 12px; color: var(--muted); margin-bottom: 6px; overflow-wrap: anywhere; }
+.src-card blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--series-4); background: var(--bg); border-radius: 0 6px 6px 0;
+  font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+.src-card blockquote.open { max-height: none; }
+.compact td, .compact th { padding: 3px 6px; font-size: 12px; }
+.compact th { font-family: var(--mono); font-weight: 500; font-size: 11px; }
+
+/* the Ask thread */
+.thread { display: grid; gap: 14px; }
+.turn-q { display: flex; gap: 10px; align-items: baseline; font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+.turn-q .who { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.askbox { position: sticky; bottom: 0; z-index: 4; }
+.askbox textarea { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical; min-height: 64px; }
+.askbox textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 600; }
+.pending-dots::after { content: "…"; animation: blink 1.2s steps(4, end) infinite; }
+@keyframes blink { 0% { opacity: .2; } 50% { opacity: 1; } 100% { opacity: .2; } }
+
+/* params forms */
+.pform { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; margin-bottom: 10px; }
+.pform label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.pform label .name { font-family: var(--mono); color: var(--text); font-size: 12px; }
+.pform label .req { color: var(--status-fail); }
+.pform input, .pform select, .pform textarea { font-size: 13px; width: 100%; }
+.pform textarea { font-family: var(--mono); font-size: 12px; min-height: 54px; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.pform .hint { font-size: 11.5px; }
+.pform label.check { display: flex; gap: 6px; align-items: center; align-self: end; }
+.pform label.check input { width: auto; }
+
+/* compare: row diffs */
+tr.d-added td { background: color-mix(in srgb, var(--status-ok) 10%, transparent); }
+tr.d-removed td { background: color-mix(in srgb, var(--status-fail) 9%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--status-fail) 60%, transparent); }
+td.d-cell { background: color-mix(in srgb, var(--status-warn) 14%, transparent); }
+td.d-cell .old { color: var(--status-fail); text-decoration: line-through; margin-right: 4px; }
+td.d-cell .new { color: var(--status-ok); font-weight: 600; }
+.d-sign { font-family: var(--mono); font-weight: 700; width: 18px; }
+.ab { display: inline-flex; gap: 4px; align-items: baseline; flex-wrap: wrap; }
+.ab .arrow { color: var(--muted); }
+.ab.changed .b { color: var(--status-warn); font-weight: 600; }
+
+/* trace */
+details.trace { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; }
+details.trace > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+details.trace[open] > summary { margin-bottom: 8px; }
+details.trace > summary .muted { font-weight: 400; margin-left: 6px; }
+
+/* model-written SQL (ASSIST-10): the card, its question line, the SQL block and the check note */
+.src-card.generated { border-left: 3px solid var(--status-warn); }
+.sql-question { font-size: 12.5px; margin: -2px 0 4px; overflow-wrap: anywhere; }
+.sql-block { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin: 4px 0 8px; background: var(--bg); }
+.sql-block > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; display: flex; gap: 6px; align-items: baseline; }
+.sql-block > summary .right { margin-left: auto; font-weight: 400; }
+.sql-block pre.sql-code { margin: 6px 0 2px; max-height: 320px; }
+.sql-note { margin: 2px 0 6px; font-size: 12px; }
+textarea.sql-edit { width: 100%; font-family: var(--mono); font-size: 12px; min-height: 160px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; resize: vertical; }
+textarea.sql-edit:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }

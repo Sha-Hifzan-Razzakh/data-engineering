@@ -8,7 +8,9 @@ A command that produces a return code exits with it (0-4, :class:`de_core.errors
 * :class:`~de_core.errors.CommandUsageError` prints its message and exits 64;
 * :class:`~de_core.errors.ConfigError` prints its message and exits 4, another de_core error
   exits with its own return code (2 for a held lock, 3 for a quality breach, else 4);
-* any other uncaught exception prints one line and exits 4. ``DE_DEBUG=1`` adds the traceback.
+* any other uncaught exception prints one line and exits 4. ``DE_DEBUG=1`` adds the traceback;
+* a reader that closes the pipe early (``de-assist queries list | head``) ends the command
+  quietly with 0: the rest of the output had nowhere to go, which is what the reader asked for.
 
 Commands that open a ``ctl.run`` close it as 4 themselves before the error gets here.
 """
@@ -16,6 +18,7 @@ Commands that open a ``ctl.run`` close it as 4 themselves before the error gets 
 from __future__ import annotations
 
 import os
+import sys
 import traceback
 from typing import Any
 
@@ -68,6 +71,21 @@ def fail(prefix: str, exc: BaseException) -> typer.Exit:
     return typer.Exit(exit_code_for(exc))
 
 
+def pipe_closed() -> typer.Exit:
+    """The reader of stdout went away: point stdout at /dev/null, return the ``Exit(0)`` to raise.
+
+    Without the redirect Python flushes the buffered output again at exit, fails the same way
+    and prints "Exception ignored ... BrokenPipeError" to stderr.
+    """
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError):  # stdout already closed or not a real file
+        pass
+    return typer.Exit(int(ReturnCode.SUCCESS))
+
+
 class ReturnCodeGroup(TyperGroup):
     """Root group: usage errors exit 64, ``ConfigError`` and uncaught exceptions exit 4."""
 
@@ -79,6 +97,8 @@ class ReturnCodeGroup(TyperGroup):
         except _UsageError as exc:  # unknown option, no command given
             exc.exit_code = EX_USAGE  # type: ignore[attr-defined]
             raise
+        except BrokenPipeError as exc:  # `--help | head`
+            raise pipe_closed() from exc
 
     def invoke(self, ctx: Any) -> Any:
         try:
@@ -88,6 +108,8 @@ class ReturnCodeGroup(TyperGroup):
             raise
         except (typer.Exit, typer.Abort, _ClickException):
             raise
+        except BrokenPipeError as exc:  # the reader closed the pipe (`| head`): not a failure
+            raise pipe_closed() from exc
         except CommandUsageError as exc:
             raise fail("error", exc) from exc
         except ConfigError as exc:

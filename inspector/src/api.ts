@@ -26,8 +26,13 @@ export const API = "/api/v1/inspect";
 export const FIXTURES = import.meta.env.VITE_FIXTURES === "1";
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  // Plain fields, not constructor parameter properties: Node's type stripping (the unit tests) cannot run those.
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 

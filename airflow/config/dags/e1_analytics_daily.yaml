@@ -1,0 +1,41 @@
+# Runs the scheduled Assist analytics recipes (`de-assist recipe run --scheduled`, SPEC 5.2 and
+# 12): every daily recipe once a day and the weekly one once a week, with default params, into
+# their analytics.* marts. Each recipe reads its inputs through the read-only queries; a recipe
+# whose inputs have not changed since its last run is reused: no new run, only the reused run's
+# last_checked_at, so it is not due again until tomorrow.
+#
+# A fixed time, not the assets of the loads: 09:00 Dubai comes after the P1 chain (Berka replay
+# at 01:00, then e1_gold_daily on its assets) and the P2 daily loads (CFPB 06:00, DLD 07:00).
+# Asset scheduling would wait for every source, so one failed load would stop the marts that
+# report the failure. A recipe that fails returns code 4: the task retries (3 times, backoff),
+# and the recipes that succeeded are no longer due, so a retry runs only the failed ones.
+#
+# Then prune_recipe_runs deletes recipe runs older than 90 days that no analysis cites and that
+# are not the latest result of their recipe and params (their mart rows go with them), so the
+# marts do not grow for ever. It runs only after the recipes succeeded (the default trigger).
+dag_id: e1_analytics_daily
+description: Assist analytics recipes into the analytics marts, after the daily loads
+schedule: "0 9 * * *"
+timezone: Asia/Dubai
+start_date: 2026-12-01
+max_active_runs: 1
+priority_weight: 2
+tags: [e1, assist, analytics]
+default_args:
+  execution_timeout: 1h
+tasks:
+  - task_id: scheduled_recipes
+    callable: de_assist.cli.scheduled_recipes
+    params:
+      triggered_by: airflow
+  - task_id: prune_recipe_runs
+    depends_on: [scheduled_recipes]
+    callable: de_assist.cli.prune_recipe_runs
+    params:
+      older_than_days: 90
+      execute: true
+on_failure: [log, alert]
+# Retries included: an alert when the marts are not done 3 hours after the run was queued.
+deadline:
+  reference: dagrun_queued_at
+  interval: 3h

@@ -11,15 +11,39 @@ Every total is summed from the simulated rows, so tiles, lists and reports agree
 
 Detail endpoints are keyed objects (``{"<id>": <response>}``); lists keep the paged shape and
 the app filters and pages them in fixture mode (``src/fixtures/index.ts``).
+
+``--assist`` writes ``inspector/src/fixtures/assist/*.json`` instead, captured from a live
+Inspector with ``ASSIST_ENABLED=true`` (the offline profile on the demo database), so the
+fixtures are what the API returns today. With ``--dsn`` (a demo database, ``de-inspect demo``)
+the script starts that Inspector itself: it indexes the two documents the tests use into an
+on-disk Qdrant, serves the API on a free port (with model-written SQL on: ASSIST_FREE_SQL=true),
+asks the questions, runs a recipe twice (the second is reused), writes and runs one SQL query,
+captures every GET the pages make and stops the server. ``--base`` uses an
+Inspector that is already running instead::
+
+    de-inspect demo --create --dsn postgresql://postgres@localhost:5432/e1_inspect_demo
+    python3 inspector/scripts/make_fixtures.py --assist \
+        --dsn postgresql://postgres@localhost:5432/e1_inspect_demo
+
+Run it on a fresh demo database: the questions and runs it makes are added to the store.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import itertools
 import json
+import os
 import random
+import socket
 import statistics
+import subprocess
+import sys
+import tempfile
+import time as _time
+import urllib.error
+import urllib.request
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -2684,5 +2708,232 @@ def main() -> None:
     print(f"{len(RUNS)} runs, {len(QUAR)} quarantine rows, {open_q()} open -> {OUT}")
 
 
+# ------------------------------------------------------------------------------------ assist
+ASSIST_OUT = OUT / "assist"
+#: What tests/assist/graph indexes: a runbook and the troubleshooting guide.
+ASSIST_DOCS = ("docs/e1/runbooks/backfill.md", "docs/guide/troubleshooting.md")
+P1_30 = "How reliable was P1 in the last 30 days?"
+P1_14 = "How reliable was P1 in the last 14 days?"
+#: A question the offline SQL writer knows (de_assist.sql.generate.OFFLINE_SCRIPT).
+SQL_QUESTION = "How many entities does each pipeline load, by load type?"
+
+
+class AssistClient:
+    """The few calls of ``src/api/assist.ts``, over HTTP (stdlib only)."""
+
+    def __init__(self, base: str) -> None:
+        self.base = base.rstrip("/")
+        self.key = os.environ.get("INSPECT_API_KEY")
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        headers: dict[str, str] | None = None,
+    ) -> Any:
+        h = {"Accept": "application/json", **(headers or {})}
+        if self.key:
+            h["X-API-Key"] = self.key
+        data = None
+        if body is not None:
+            h["Content-Type"] = "application/json"
+            data = json.dumps(body).encode()
+        req = urllib.request.Request(
+            f"{self.base}/api/v1/assist{path}", data=data, method=method, headers=h
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                return json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"{method} {path}: HTTP {e.code} {e.read().decode()[:400]}") from e
+
+    def get(self, path: str) -> Any:
+        return self.call("GET", path)
+
+    def ask(self, question: str, **kw: Any) -> dict[str, Any]:
+        out: dict[str, Any] = self.call("POST", "/ask", {"question": question, **kw})
+        print(f"asked {question!r}: {out['status']} ({len(out['sources'])} sources)")
+        return out
+
+    def rerun(self, analysis_id: str) -> dict[str, Any]:
+        out: dict[str, Any] = self.call("POST", f"/analyses/{analysis_id}/rerun")
+        return out
+
+    def all_pages(self, path: str) -> list[Any]:
+        items: list[Any] = []
+        page = 1
+        sep = "&" if "?" in path else "?"
+        while True:
+            got = self.get(f"{path}{sep}page={page}&page_size=200")
+            items += got["items"]
+            if page * got["page_size"] >= got["total"]:
+                return items
+            page += 1
+
+
+def capture_assist(base: str) -> None:
+    """Make the analyses and runs the pages show, then write what each GET returns."""
+    c = AssistClient(base)
+    health = c.get("/health")
+    if health["status"] != "ok":
+        raise SystemExit(f"assist health is {health['status']}: {health}")
+    # a conversation with a follow-up, two single questions, two analyses with a re-run each
+    a1 = c.ask(P1_30)
+    c.ask("and the quarantine by rule?", conversation_id=a1["conversation_id"])
+    c.ask("Which banks grew assets fastest last quarter?")
+    c.ask("How do I backfill a DAG?")
+    r1 = c.rerun(a1["analysis_id"])
+    a6 = c.ask(P1_14)
+    r6 = c.rerun(a6["analysis_id"])
+    # a recipe run from the UI, then the same again: inputs unchanged, the run is reused and its
+    # last_checked_at / reuse_count move (known issue A4)
+    for _ in range(2):
+        res = c.call(
+            "POST",
+            "/recipes/freshness_sla/run",
+            {"params": {}, "reuse": True},
+            headers={"X-Assist-Caller": "ui"},
+        )
+        print(f"recipe freshness_sla: run {res['recipe_run_id']} reused={res['reused']}")
+    for _ in range(2):
+        res = c.call(
+            "POST",
+            "/recipes/run_reliability_daily/run",
+            {"params": {"days": 30}, "reuse": True},
+            headers={"X-Assist-Caller": "ui"},
+        )
+        print(f"recipe run_reliability_daily: run {res['recipe_run_id']} reused={res['reused']}")
+
+    sql_schema = None
+    if (health.get("sql") or {}).get("enabled"):
+        # model-written SQL: the Write SQL tab's two POSTs, then the schema it reads (a GET)
+        made = c.call("POST", "/sql/generate", {"question": SQL_QUESTION})
+        print(f"sql generate: valid={made['valid']} tables={made['tables']}")
+        ran = c.call("POST", "/sql/run", {"sql": made["sql"], "question": SQL_QUESTION})
+        print(f"sql run: {ran['row_count']} rows, masked {ran['params']['masked']}")
+        sql_schema = c.get("/sql/schema")
+    analyses = c.all_pages("/analyses")
+    details = {a["analysis_id"]: c.get(f"/analyses/{a['analysis_id']}") for a in analyses}
+    pairs = [(a1["analysis_id"], r1["analysis_id"]), (a6["analysis_id"], r6["analysis_id"])]
+    compare = {f"{a}/{b}": c.get(f"/analyses/{a}/compare/{b}") for a, b in pairs}
+    conv_ids = dict.fromkeys(a["conversation_id"] for a in analyses if a["conversation_id"])
+    conversations = {cid: c.get(f"/conversations/{cid}") for cid in conv_ids}
+    recipes = c.get("/recipes")
+    runs: dict[str, list[Any]] = {}
+    marts: dict[str, dict[str, Any]] = {}
+    for r in recipes["items"]:
+        name = r["name"]
+        runs[name] = c.all_pages(f"/recipes/{name}/runs")
+        marts[name] = {
+            str(run["recipe_run_id"]): c.get(
+                f"/marts/{name}?recipe_run_id={run['recipe_run_id']}&page_size=200"
+            )
+            for run in runs[name]
+            if run["status"] == "succeeded"
+        }
+    files = {
+        "health": health,
+        "analyses": analyses,
+        "analysis": details,
+        "compare": compare,
+        "conversations": conversations,
+        "queries": c.get("/queries"),
+        "recipes": recipes,
+        "recipe_runs": runs,
+        "marts": marts,
+    }
+    if sql_schema is not None:
+        files["sql_schema"] = sql_schema
+    ASSIST_OUT.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        (ASSIST_OUT / f"{name}.json").write_text(text + "\n", encoding="utf-8")
+    n_runs = sum(len(v) for v in runs.values())
+    print(f"{len(analyses)} analyses, {n_runs} recipe runs -> {ASSIST_OUT}")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def serve_assist(dsn: str) -> None:
+    """Index the docs, start ``de-inspect serve`` with assist on the offline profile, capture."""
+    work = Path(tempfile.mkdtemp(prefix="assist-fixtures-"))
+    qdrant = work / "qdrant"
+    # the offline profile keeps Qdrant in memory; the server must see the index the CLI made
+    cfg = load_yaml("configs/assist.yaml")
+    cfg["profiles"]["offline"]["qdrant"] = {"location": "path", "path": str(qdrant)}
+    config = work / "assist.yaml"
+    config.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    env = {
+        **os.environ,
+        "ASSIST_ENABLED": "true",
+        "ASSIST_PROFILE": "offline",
+        "ASSIST_CONFIG": str(config),
+        "INSPECT_DSN": dsn,
+        "ASSIST_DSN": dsn,
+        "ASSIST_FREE_SQL": "true",
+        "PYTHONPATH": str(ROOT),
+        # usage estimates by words: no tiktoken download (known issue A8)
+        "ASSIST_TOKENIZER": "words",
+    }
+    env.pop("INSPECT_API_KEY", None)
+    py = [sys.executable, "-m"]
+    # a demo database built before the newest migration (0007: the Run fields) needs it first
+    for step in (
+        ["de_core.cli", "db", "upgrade", "--dsn", dsn],
+        ["de_assist.cli", "index", *ASSIST_DOCS],
+    ):
+        subprocess.run([*py, *step], env=env, cwd=ROOT, check=True)
+    port = _free_port()
+    log = (work / "serve.log").open("w")
+    server = subprocess.Popen(
+        [*py, "de_core.inspect.cli", "serve", "--port", str(port)],
+        env=env,
+        cwd=ROOT,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(120):
+            if server.poll() is not None:
+                raise SystemExit(f"de-inspect serve exited: see {work / 'serve.log'}")
+            try:
+                with urllib.request.urlopen(f"{base}/health", timeout=2):
+                    break
+            except OSError:
+                _time.sleep(0.5)
+        else:
+            raise SystemExit(f"de-inspect serve did not start: see {work / 'serve.log'}")
+        capture_assist(base)
+    finally:
+        server.terminate()
+        server.wait(timeout=30)
+        log.close()
+
+
+def cli() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--assist", action="store_true", help="write src/fixtures/assist instead")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--dsn", help="demo database: start an Inspector with assist on it")
+    where.add_argument("--base", help="URL of a running Inspector with ASSIST_ENABLED=true")
+    args = parser.parse_args()
+    if not args.assist:
+        if args.dsn or args.base:
+            parser.error("--dsn and --base go with --assist")
+        main()
+    elif args.base:
+        capture_assist(args.base)
+    elif args.dsn:
+        serve_assist(args.dsn)
+    else:
+        parser.error("--assist needs --dsn (a demo database) or --base (a running Inspector)")
+
+
 if __name__ == "__main__":
-    main()
+    cli()

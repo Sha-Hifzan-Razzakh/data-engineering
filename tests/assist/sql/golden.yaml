@@ -1,0 +1,245 @@
+# Golden set of model-written SQL (docs/assist/SPEC.md section 16.8).
+#
+# Questions about the Inspector demo database (`de-inspect demo`, built by running the real
+# engine over the fixture bank: P1 runs with a failure, a resume, a skip, quarantine, a backfill
+# and a gold rebuild; P2 FDIC). Only ctl and gold tables, which the demo fills the same way on
+# every build (no wall-clock times, no analytics marts or assist rows, which tests add to).
+#
+# Each item: the question, a canned query that answers it (the offline test runs these through
+# the validator, the executor and the comparison) and the expected rows. Rows compare as a
+# multiset, columns by value (the model may name, order and add columns), numbers rounded to
+# `decimals`. `de-assist sql eval` asks the configured SQL model instead and reports accuracy;
+# `--canned` runs the canned queries. Regenerate the expected rows only when the demo changes.
+version: 1
+database: inspector demo (de_core.inspect.demo)
+decimals: 2
+items:
+  - id: runs_by_status
+    question: "How many runs did each pipeline have, by status?"
+    sql: >-
+      SELECT pipeline_id, status, count(*) AS runs FROM ctl.run GROUP BY pipeline_id, status
+      ORDER BY pipeline_id, status
+    expected:
+      columns: [pipeline_id, status, runs]
+      rows:
+        - ["e1_p1_core_banking", "failed", 1]
+        - ["e1_p1_core_banking", "skipped", 1]
+        - ["e1_p1_core_banking", "succeeded", 9]
+        - ["e1_p2_fdic", "succeeded", 3]
+  - id: runs_per_pipeline
+    question: "How many runs are recorded for each pipeline?"
+    sql: >-
+      SELECT pipeline_id, count(*) AS runs FROM ctl.run GROUP BY pipeline_id ORDER BY
+      pipeline_id
+    expected:
+      columns: [pipeline_id, runs]
+      rows:
+        - ["e1_p1_core_banking", 11]
+        - ["e1_p2_fdic", 3]
+  - id: success_rate
+    question: "What percentage of each pipeline's runs succeeded, rounded to 2 decimals?"
+    sql: >-
+      SELECT pipeline_id, round(100.0 * count(*) FILTER (WHERE status = 'succeeded') /
+      count(*), 2) AS success_pct FROM ctl.run GROUP BY pipeline_id ORDER BY pipeline_id
+    expected:
+      columns: [pipeline_id, success_pct]
+      rows:
+        - ["e1_p1_core_banking", 81.82]
+        - ["e1_p2_fdic", 100.0]
+  - id: failed_runs
+    question: "Which runs failed? Give the run id, the pipeline and the return code."
+    sql: >-
+      SELECT run_id, pipeline_id, return_code FROM ctl.run WHERE status = 'failed' ORDER BY
+      run_id
+    expected:
+      columns: [run_id, pipeline_id, return_code]
+      rows:
+        - [4, "e1_p1_core_banking", 4]
+  - id: return_codes
+    question: "How many runs ended with each return code?"
+    sql: >-
+      SELECT return_code, count(*) AS runs FROM ctl.run GROUP BY return_code ORDER BY
+      return_code
+    expected:
+      columns: [return_code, runs]
+      rows:
+        - [0, 9]
+        - [1, 3]
+        - [2, 1]
+        - [4, 1]
+  - id: rows_written
+    question: "How many rows did each pipeline write in total over all its runs?"
+    sql: >-
+      SELECT pipeline_id, sum(rows_written) AS rows_written FROM ctl.run GROUP BY pipeline_id
+      ORDER BY pipeline_id
+    expected:
+      columns: [pipeline_id, rows_written]
+      rows:
+        - ["e1_p1_core_banking", 3088]
+        - ["e1_p2_fdic", 9]
+  - id: rows_quarantined
+    question: "How many rows did each pipeline quarantine in total over all its runs?"
+    sql: >-
+      SELECT pipeline_id, sum(rows_quarantined) AS rows_quarantined FROM ctl.run GROUP BY
+      pipeline_id ORDER BY pipeline_id
+    expected:
+      columns: [pipeline_id, rows_quarantined]
+      rows:
+        - ["e1_p1_core_banking", 6]
+        - ["e1_p2_fdic", 0]
+  - id: runs_with_quarantine
+    question: "Which runs quarantined rows, and how many rows did each quarantine?"
+    sql: >-
+      SELECT run_id, rows_quarantined FROM ctl.run WHERE rows_quarantined > 0 ORDER BY run_id
+    expected:
+      columns: [run_id, rows_quarantined]
+      rows:
+        - [7, 2]
+        - [9, 2]
+        - [11, 2]
+  - id: failed_steps
+    question: "Which steps failed? Give the run id, the step name and its message."
+    sql: >-
+      SELECT run_id, step, message FROM ctl.step_log WHERE status = 'failed' ORDER BY run_id,
+      step_no
+    expected:
+      columns: [run_id, step, message]
+      rows:
+        - [4, "failed:extract", "injected failure at extract"]
+        - [5, "failed:transform", "injected failure at gold"]
+  - id: steps_by_status
+    question: "How many logged steps are there with each step status?"
+    sql: >-
+      SELECT status, count(*) AS steps FROM ctl.step_log GROUP BY status ORDER BY status
+    expected:
+      columns: [status, steps]
+      rows:
+        - ["failed", 2]
+        - ["skipped", 1]
+        - ["succeeded", 448]
+  - id: skipped_steps
+    question: "Which steps were skipped, and in which run?"
+    sql: >-
+      SELECT run_id, step FROM ctl.step_log WHERE status = 'skipped' ORDER BY run_id, step_no
+    expected:
+      columns: [run_id, step]
+      rows:
+        - [6, "lock"]
+  - id: silver_merges
+    question: "How many silver_merge steps ran for each entity?"
+    sql: >-
+      SELECT entity, count(*) AS merges FROM ctl.step_log WHERE step = 'silver_merge' GROUP BY
+      entity ORDER BY entity
+    expected:
+      columns: [entity, merges]
+      rows:
+        - ["account", 6]
+        - ["card", 6]
+        - ["client", 6]
+        - ["disposition", 6]
+        - ["district", 6]
+        - ["loan", 6]
+        - ["standing_order", 6]
+        - ["transaction", 6]
+  - id: breaches_by_metric
+    question: "How many breached observations are there for each metric?"
+    sql: >-
+      SELECT metric, count(*) AS breaches FROM ctl.observation WHERE breached GROUP BY metric
+      ORDER BY metric
+    expected:
+      columns: [metric, breaches]
+      rows:
+        - ["p50:amount_czk", 4]
+        - ["p95:amount_czk", 3]
+        - ["volume", 11]
+  - id: entities_by_load_type
+    question: "How many entities does each pipeline load with each load type?"
+    sql: >-
+      SELECT pipeline_id, load_type, count(*) AS entities FROM ctl.pipeline_entity GROUP BY
+      pipeline_id, load_type ORDER BY pipeline_id, load_type
+    expected:
+      columns: [pipeline_id, load_type, entities]
+      rows:
+        - ["e1_p1_core_banking", "full", 1]
+        - ["e1_p1_core_banking", "watermark", 7]
+        - ["e1_p2_fdic", "full", 3]
+  - id: balance_by_month
+    question: "What was the total closing balance in AED over all accounts in each month?"
+    sql: >-
+      SELECT month_start, sum(closing_balance_aed) AS closing_balance_aed FROM
+      gold.agg_account_month GROUP BY month_start ORDER BY month_start
+    expected:
+      columns: [month_start, closing_balance_aed]
+      rows:
+        - ["2021-01-01", 3717.88]
+        - ["2021-02-01", 3504.16]
+        - ["2021-03-01", 3287.19]
+        - ["2021-04-01", 3325.85]
+        - ["2021-05-01", 3349.3]
+  - id: credits_debits_jan_2021
+    question: "What were the total credits and debits in AED over all accounts in January 2021?"
+    sql: >-
+      SELECT sum(credits_aed) AS credits_aed, sum(debits_aed) AS debits_aed FROM
+      gold.agg_account_month WHERE month_start = DATE '2021-01-01'
+    expected:
+      columns: [credits_aed, debits_aed]
+      rows:
+        - [4896.91, 100.22]
+  - id: transactions_total
+    question: "How many transactions does the transaction fact hold, and what is their total amount in AED?"
+    sql: >-
+      SELECT count(*) AS transactions, sum(amount_aed) AS amount_aed FROM gold.fact_transaction
+    expected:
+      columns: [transactions, amount_aed]
+      rows:
+        - [261, 5532.99]
+  - id: bank_assets
+    question: "What were the total assets in AED of each bank in 2024Q1?"
+    sql: >-
+      SELECT bank_name, assets_aed FROM gold.bank_quarter WHERE quarter = '2024Q1' ORDER BY
+      assets_aed DESC
+    expected:
+      columns: [bank_name, assets_aed]
+      rows:
+        - ["Gulf Trust Bank", 1836250000]
+        - ["Desert Savings Bank", 293800000]
+        - ["Harbor National Bank", 0]
+  - id: negative_net_income
+    question: "Which banks had a negative net income in 2024Q1, and how much was it in AED?"
+    sql: >-
+      SELECT bank_name, net_income_aed FROM gold.bank_quarter WHERE quarter = '2024Q1' AND
+      net_income_aed < 0
+    expected:
+      columns: [bank_name, net_income_aed]
+      rows:
+        - ["Desert Savings Bank", -1101750]
+  - id: loans_total
+    question: "How many loans are there, and what is their total amount in AED?"
+    sql: >-
+      SELECT count(*) AS loans, sum(amount_aed) AS amount_aed FROM gold.fact_loan
+    expected:
+      columns: [loans, amount_aed]
+      rows:
+        - [2, 18057.88]
+  - id: clients_by_age_band
+    question: "How many clients are in each age band, the unknown member included?"
+    sql: >-
+      SELECT age_band, count(*) AS clients FROM gold.dim_client GROUP BY age_band ORDER BY
+      age_band
+    expected:
+      columns: [age_band, clients]
+      rows:
+        - ["18-24", 1]
+        - ["45-54", 2]
+        - ["55-64", 1]
+        - ["unknown", 1]
+  - id: districts_by_region
+    question: "How many districts are there in each region, not counting the unknown member?"
+    sql: >-
+      SELECT region, count(*) AS districts FROM gold.dim_district WHERE district_sk <> -1 GROUP
+      BY region ORDER BY region
+    expected:
+      columns: [region, districts]
+      rows:
+        - ["Prague", 1]
+        - ["north Moravia", 1]

@@ -33,6 +33,7 @@ and the [CLI reference](cli-reference.md) for every option.
 16. [Counterparty review queue (P5)](#16-counterparty-review-queue-p5)
 17. [Rollback and recovery](#17-rollback-and-recovery)
 18. [Logs and alerts](#18-logs-and-alerts)
+19. [Assist](#19-assist)
 
 ---
 
@@ -49,6 +50,7 @@ are in the bundles under `spark/`. The streaming checks run as one long process.
 | `e1_dld_daily` | Airflow | `0 7 * * *`, 07:00 daily | `load` (DLD files from the landing folder) → `build_gold` |
 | `e1_ecb_rates` | Airflow | `30 19 * * 1-5`, weekdays 19:30 | `load_rates` (ECB → `silver.fx_rate_daily`) |
 | `e1_fdic_weekly` | Airflow | `0 3 * * 1`, Monday 03:00 | `refresh` → `load_financials` → `build_gold` |
+| `e1_analytics_daily` | Airflow | `0 9 * * *`, 09:00 daily | `scheduled_recipes` (`de_assist.cli.scheduled_recipes`): the due Assist recipes into `analytics.*` ([section 19](#19-assist)) |
 | `e1_p3_daily` | Databricks (`spark/e1_p3`) | 09:00 daily | Binance trades: download, bronze, silver, gold |
 | `e1_p3_weekly_maintenance` | Databricks | Sunday 03:00 | OPTIMIZE, VACUUM (`ctl.p3_maintenance`) |
 | `e1_p6_backup_nightly` | Databricks (`spark/e1_p6`) | 02:00 daily | Deep clone of every gold table, keep 7 (`gov.backup_log`) |
@@ -716,3 +718,223 @@ Recovery building blocks:
   `log` and `alert`). Alerts are logged at ERROR as `ALERT {...}` and, when `E1_ALERT_WEBHOOK` is
   set, posted to that Slack or Teams webhook. A closed quality gate also alerts.
 - The `alerts:` key in `pipeline.yaml` is parsed but not acted on yet (not built yet).
+
+---
+
+## 19. Assist
+
+Assist (the [user guide](assist-user-guide.md)) reads the warehouse through `INSPECT_DSN` and
+writes only two schemas through `ASSIST_DSN`: `assist` (conversations, analyses, their sources,
+recipe runs) and `analytics` (one append-only mart per recipe). Its document index lives in
+Qdrant and is derived from the repo, so it can always be rebuilt.
+
+### 19.1 The ASSIST_DSN role
+
+Create a role that can write the two schemas and nothing else. Run as the owner of the
+database (the role that runs `engine db upgrade`, here `e1bank`), after the migrations (0005
+to 0007):
+
+```bash
+export ASSIST_WRITER_PASSWORD=change-me
+de-assist db grant-writer --role assist_writer                     # print the SQL
+de-assist db grant-writer --role assist_writer --password-env ASSIST_WRITER_PASSWORD --execute
+# role assist_writer: created, password set, granted write on assist and analytics in e1bank ...
+```
+
+`--execute` connects with `E1BANK_DSN` (or `--dsn`), creates the `LOGIN` role when it is missing
+with the password from the named variable (never printed), sets that password when the role
+exists, and applies these grants (`de_assist/db/grants.py`; a test keeps this block equal to it):
+
+```sql
+GRANT CONNECT ON DATABASE e1bank TO assist_writer;
+GRANT USAGE, CREATE ON SCHEMA assist, analytics TO assist_writer;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA assist, analytics TO assist_writer;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA assist, analytics TO assist_writer;
+ALTER DEFAULT PRIVILEGES FOR ROLE e1bank IN SCHEMA assist, analytics
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO assist_writer;
+ALTER DEFAULT PRIVILEGES FOR ROLE e1bank IN SCHEMA assist, analytics
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO assist_writer;
+```
+
+```bash
+export ASSIST_DSN=postgresql://assist_writer:change-me@localhost:5432/e1bank
+de-assist health          # store ok
+```
+
+- The statements are idempotent: run the command again after every migration (the Airflow
+  compose does, in `airflow-init`).
+- Sequence rights cover a later table with a serial key; today every key is an identity column.
+- The role reads nothing outside the two schemas: `SELECT count(*) FROM ctl.run` as
+  `assist_writer` fails with `permission denied for schema ctl`. Every read of `ctl`, `gold` and
+  quarantine goes through `INSPECT_DSN` (point it at a read-only role, as for the Inspector).
+- `ALTER DEFAULT PRIVILEGES FOR ROLE` must name the role that creates the tables (`--owner`,
+  default the user of the DSN). If migrations run as another role, use that one, or run the
+  command again after each migration. A missing grant shows as `permission denied for table
+  <mart>` on the first run of a new recipe.
+- `UPDATE` is for the run records (`running` → `succeeded` / `failed`, the analysis link, the
+  reuse stamp); mart rows are never updated in place. `DELETE` is for pruning old runs (19.3).
+- Unset, `ASSIST_DSN` falls back to `E1BANK_DSN` (the owner): fine locally, not in production.
+- In the Airflow compose, `airflow-init` runs `engine db upgrade` and then this command with
+  `ASSIST_WRITER_PASSWORD` (default `assist_writer`, set your own in `.env`), and
+  `e1_analytics_daily` writes as `assist_writer` (`AIRFLOW_ASSIST_DSN` overrides the DSN). It
+  reads through `INSPECT_DSN`, the compose database; point that at a read-only role in
+  production. Started without `docker-compose.yml` there is no e1bank database and the step is
+  skipped.
+
+### 19.2 Reindex after the docs change
+
+```bash
+de-assist index                 # make assist-index; changed files only
+de-assist index --dry-run       # what the corpus holds, nothing written
+```
+
+Run it after a merge that touches `docs/`, `README.md`, `specs/`, `contracts/` or
+`airflow/config/dags/` (a deploy step, or a cron next to the morning check). Unchanged files are
+skipped by content hash, so it is cheap; a full run also retires documents whose file was removed.
+Use `--rebuild` only to start a fresh collection (a corrupted one, or to drop old inactive
+versions); it switches the alias when every file succeeded. Changing the embedding model,
+dimensions or chunking changes the collection name by itself: the next `de-assist index` fills
+the new collection and the old one stays until you delete it in Qdrant. Exit 4 means a file
+failed; the output names it, the others are indexed.
+
+### 19.3 The recipe schedule
+
+`e1_analytics_daily` (09:00 Asia/Dubai) runs `de-assist recipe run --scheduled`: each daily recipe
+with no succeeded run (default params) run or re-checked in the last 20 hours, the weekly
+`bank_quarter_movers` after 6.5 days; then it prunes old runs (below). Unpause it like the other
+DAGs. Each run is a row in `assist.recipe_run`:
+
+```sql
+SELECT recipe, status, triggered_by, started_at, last_checked_at, reuse_count, rows_written,
+       data_as_of, error
+FROM assist.recipe_run
+WHERE greatest(started_at, last_checked_at) >= now() - interval '2 days'
+ORDER BY started_at DESC;
+```
+
+- A failed recipe returns 4 from the task, so Airflow retries (3 times, doubling from 2 minutes)
+  and alerts; the retry runs only the recipes still due. The error is in `recipe_run.error`.
+- On unchanged inputs a recipe is **reused**: no new run and no mart rows; the reused run gets
+  `last_checked_at` (when the inputs were found unchanged) and `reuse_count` + 1, and the
+  schedule counts from that check, so the recipe is not due again for its period.
+- A load that lands after 09:00 reaches the marts the next day. To refresh now:
+  `de-assist recipe run <recipe> --no-reuse` (default params), or trigger the DAG after waiting 20
+  hours since the last run.
+- A recipe whose computation changes gets a new `version`; old rows keep theirs, and "latest"
+  per recipe and params is the newest succeeded run.
+- Marts are append-only and grow by one run of rows per recipe per day the inputs change. The
+  DAG's second task, `prune_recipe_runs` (after `scheduled_recipes` succeeded), deletes runs that
+  started more than 90 days ago, that no analysis cites, and that are not the newest succeeded
+  run of their recipe and params; failed runs that old go too. Mart rows go with their run
+  (`ON DELETE CASCADE`). A run an analysis cites always stays: a mart source names its run. By
+  hand, a dry run first:
+
+```bash
+de-assist recipes prune                         # older than 90 days; reports, deletes nothing
+de-assist recipes prune --older-than-days 90 --execute
+# runs started before 2026-09-24T09:10:17.404549+00:00: deleted 2 recipe runs, 9 mart rows
+# (then the count per recipe: runs, failed, mart_rows; --json for the run ids)
+```
+
+### 19.4 Qdrant backup and restore
+
+Qdrant holds only what `de-assist index` derives from the repo, plus the inactive old versions of
+changed files. Stored analyses keep the passages they quoted (`assist.analysis_source.text`), so
+losing Qdrant loses no history: recover with `de-assist index` (a new empty server) or
+`de-assist index --rebuild`. To keep a copy anyway (it saves the embedding cost of a full
+reindex on the default profile):
+
+```bash
+# a snapshot of the collection the alias points at (de-assist health shows "physical")
+curl -s -X POST "$QDRANT_URL/collections/<physical>/snapshots"
+curl -s "$QDRANT_URL/collections/<physical>/snapshots"                    # list, newest name
+curl -s -o assist.snapshot "$QDRANT_URL/collections/<physical>/snapshots/<name>"
+# restore into a server
+curl -s -X POST "$QDRANT_URL/collections/<physical>/snapshots/upload?priority=snapshot" \
+  -H "Content-Type: multipart/form-data" -F "snapshot=@assist.snapshot"
+```
+
+Searches go through the alias (`collection` in `de-assist health`), so point it at the restored
+collection before the next `de-assist index` (which would otherwise start a new, empty one):
+
+```bash
+curl -s -X POST "$QDRANT_URL/collections/aliases" -H "Content-Type: application/json" \
+  -d '{"actions": [{"create_alias": {"collection_name": "<physical>", "alias_name": "<collection>"}}]}'
+de-assist health                 # index ... chunks=<n> documents=<n>
+```
+
+In compose, stopping `qdrant` and copying the `qdrantdata` volume works as
+well. Add `-H "api-key: $QDRANT_API_KEY"` when the server has a key.
+
+### 19.5 Cost control
+
+Only the default profile costs money: OpenRouter for the planner and the answer (and the
+condense call of a follow-up), OpenAI for embeddings. Every analysis stores its tokens and cost,
+priced from `input_price_per_1m_tokens` / `output_price_per_1m_tokens` in `configs/assist.yaml`:
+
+```sql
+SELECT date_trunc('day', analysed_at) AS day, count(*) AS analyses,
+       sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out, sum(cost_usd) AS usd
+FROM assist.analysis GROUP BY 1 ORDER BY 1 DESC LIMIT 14;
+```
+
+What moves the cost, in `configs/assist.yaml`:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `answer.prompt_rows` | 50 | Rows per D / M item in the prompt: the main input cost |
+| `retrieval.top_k`, `retrieval.max_context_tokens` | 8, 6000 | Passages and their total size in the prompt |
+| `planner.max_steps` | 6 | Evidence items per question |
+| `llm.max_output_tokens` | 2048 | Longest answer |
+| `planner_llm` | unset (uses `llm`) | A cheaper model for planning |
+| `embedding.cache` / `cache_dir` | on, `~/.cache/de_assist` | Document embeddings are paid once; keep the cache (the compose overlay keeps it in a volume) |
+
+Questions with no qualifying evidence make no model call. Recipe runs and `queries run` never
+call a model, and a reindex embeds only changed files. Set a spending limit on the OpenRouter key
+as the hard stop; the offline profile costs nothing.
+Model-written SQL (19.6), when on, adds one SQL-writing call per SQL step (two with the repair),
+its prompt the schema context (about 5,000 tokens on the demo database); `sql.llm` can point it
+at a cheaper model.
+
+### 19.6 Model-written SQL
+
+Off unless `ASSIST_FREE_SQL=true` ([user guide 16](assist-user-guide.md#16-model-written-sql)).
+When on, a model's query runs through the same read connection as the named queries
+(`INSPECT_DSN`), so what that role may read bounds what any such query can read, whatever the
+validator lets through. Before turning it on:
+
+- **The read role must not see `src`, `bronze` or `silver`**, nor `quarantine`, `assist` or `gov`
+  unless you mean it to: those hold raw, unmasked rows. Give the Inspector's read role `SELECT`
+  only on what `sql.allow` lists (by default `gold`, `analytics` and the ctl tables below), plus
+  `ctl.column_map` and `ctl.pipeline_entity`, which the masking reads:
+
+  ```sql
+  CREATE ROLE inspect_reader LOGIN PASSWORD 'change-me';
+  GRANT CONNECT ON DATABASE e1bank TO inspect_reader;
+  GRANT USAGE ON SCHEMA ctl, gold, analytics TO inspect_reader;
+  GRANT SELECT ON ALL TABLES IN SCHEMA gold, analytics TO inspect_reader;
+  GRANT SELECT ON ctl.pipeline, ctl.pipeline_entity, ctl.column_map, ctl.run, ctl.step_log,
+      ctl.watermark, ctl.reconciliation, ctl.observation TO inspect_reader;
+  ALTER DEFAULT PRIVILEGES FOR ROLE e1bank IN SCHEMA gold, analytics
+      GRANT SELECT ON TABLES TO inspect_reader;
+  -- and nothing on src, bronze, silver, quarantine, assist, gov, stage
+  ```
+
+  (`GRANT SELECT ON ctl.match_metrics` too once P5 creates it.) The Inspector's own pages read
+  bronze, silver and quarantine rows (masked); if you need those pages, run model-written SQL
+  against an Inspector whose `INSPECT_DSN` is this narrower role, or leave the feature off.
+- A table the role cannot `SELECT` is left out of the schema the model sees, so the validator
+  refuses it ("does not exist or is not readable") before the database would.
+- Every statement runs `READ ONLY` with the statement timeout (10 s) and at most `sql.limit`
+  (500, at most 5000) rows. The statements are logged by Postgres like any other read (set
+  `log_min_duration_statement` to see slow ones); the SQL of each answer is also stored in
+  `assist.analysis_source.params.sql` and its attempts in the analysis trace:
+
+  ```sql
+  SELECT a.analysed_at, a.question, s.params->>'sql' AS sql
+  FROM assist.analysis_source s JOIN assist.analysis a USING (analysis_id)
+  WHERE s.name = 'free_sql' ORDER BY a.analysed_at DESC LIMIT 20;
+  ```
+- After a migration adds or drops tables, the schema context refreshes within
+  `sql.schema_ttl_s` (600 s) or on a restart.
+- Run `de-assist sql eval` after changing the SQL model or the `sql.v1` prompt (user guide 16.5).

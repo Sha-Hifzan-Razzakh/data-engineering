@@ -108,6 +108,55 @@ def test_callables_reach_the_compose_database(env_file: str) -> None:
     assert interpolate(raw, other) == "postgresql://u:p@db.example:5432/e1bank"
 
 
+@pytest.mark.parametrize("env_file", ["none", "example"])
+def test_analytics_dag_reads_and_writes_the_compose_database(env_file: str) -> None:
+    # .env may set INSPECT_DSN / ASSIST_DSN for the host (localhost); the containers must not
+    # inherit them, like E1BANK_DSN above.
+    env = (
+        {}
+        if env_file == "none"
+        else {**_env_example(), "ASSIST_DSN": "postgresql://x@localhost:5432/e1bank"}
+    )
+    common = _compose()["services"]["airflow-scheduler"]["environment"]
+    assert interpolate(common["INSPECT_DSN"], env) == (
+        "postgresql://e1bank:e1bank@postgres:5432/e1bank"
+    )
+    # A6: the writes go through the restricted role, not the database owner
+    assert interpolate(common["ASSIST_DSN"], env) == (
+        "postgresql://assist_writer:assist_writer@postgres:5432/e1bank"
+    )
+    other = {**env, "AIRFLOW_ASSIST_DSN": "postgresql://w:p@db.example:5432/e1bank"}
+    assert interpolate(common["ASSIST_DSN"], other) == "postgresql://w:p@db.example:5432/e1bank"
+
+
+def test_writer_password_agrees_with_the_example() -> None:
+    # The role airflow-init creates gets ASSIST_WRITER_PASSWORD; ASSIST_DSN logs in with it.
+    example = _env_example()["ASSIST_WRITER_PASSWORD"]
+    common = _compose()["services"]["airflow-scheduler"]["environment"]
+    assert interpolate(common["ASSIST_WRITER_PASSWORD"], {}) == example
+    assert f":{example}@" in interpolate(common["ASSIST_DSN"], {})
+    changed = {"ASSIST_WRITER_PASSWORD": "s3cret"}
+    assert ":s3cret@" in interpolate(common["ASSIST_DSN"], changed)
+
+
+def test_init_migrates_then_grants_the_writer_role() -> None:
+    # A6: airflow-init runs the e1bank migrations as the owner, then creates and grants the role
+    # ASSIST_DSN connects as; skipped when Airflow is started without the e1bank database.
+    init = _compose()["services"]["airflow-init"]
+    script = "\n".join(init["command"])
+    upgrade = script.index("engine db upgrade")
+    grant = script.index(
+        "de-assist db grant-writer --role assist_writer --password-env ASSIST_WRITER_PASSWORD"
+        " --execute"
+    )
+    assert upgrade < grant
+    assert script.index("airflow pools import") < upgrade
+    assert init["environment"]["ASSIST_WRITER_PASSWORD"]
+    postgres = init["depends_on"]["postgres"]
+    assert postgres == {"condition": "service_healthy", "required": False}
+    assert init["depends_on"]["airflow-db"]["condition"] == "service_healthy"
+
+
 def test_no_unused_airflow_connections() -> None:
     # The callables read E1BANK_DSN and the URLs in their pipeline specs, never Airflow
     # connections, so .env.example declares none.
@@ -157,7 +206,8 @@ def _repo_paths_callables_read() -> set[str]:
         for gold in yaml.safe_load(spec.read_text()).get("gold") or []:
             paths += [ROOT / gold[k] for k in ("ddl", "build") if k in gold]
     tops = {p.resolve().relative_to(ROOT).parts[0] for p in paths}
-    return tops | {"pyproject.toml", "de_core", "e1"}
+    # de_assist: e1_analytics_daily runs de_assist.cli.scheduled_recipes
+    return tops | {"pyproject.toml", "de_core", "e1", "de_assist"}
 
 
 def test_image_contains_what_the_callables_read() -> None:
