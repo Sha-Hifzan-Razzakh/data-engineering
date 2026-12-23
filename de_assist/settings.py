@@ -5,7 +5,9 @@
 ``E1BANK_DSN``), ``ASSIST_CONFIG`` (default ``configs/assist.yaml`` in the repo),
 ``ASSIST_PROFILE`` (``default`` or ``offline``), ``QDRANT_URL`` and ``QDRANT_API_KEY``.
 ``OPENROUTER_API_KEY`` (the LLM) and ``OPENAI_API_KEY`` (embeddings) are needed only by the
-``default`` profile. Reads go through the Inspector's read-only DSN (``de_core.inspect.settings``).
+``default`` profile. ``ASSIST_FREE_SQL`` (true/false; unset: ``sql.enabled`` of the config)
+turns model-written SQL on or off. Reads go through the Inspector's read-only DSN
+(``de_core.inspect.settings``).
 """
 
 from __future__ import annotations
@@ -31,6 +33,8 @@ class AssistSettings:
     qdrant_api_key: str | None
     openrouter_api_key: str | None = None
     openai_api_key: str | None = None
+    free_sql: bool | None = None
+    """``ASSIST_FREE_SQL``: None when unset, so the config decides."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> AssistSettings:
@@ -48,4 +52,12 @@ class AssistSettings:
             qdrant_api_key=e.get("QDRANT_API_KEY") or None,
             openrouter_api_key=e.get("OPENROUTER_API_KEY") or None,
             openai_api_key=e.get("OPENAI_API_KEY") or None,
+            free_sql=_flag(e.get("ASSIST_FREE_SQL")),
         )
+
+
+def _flag(value: str | None) -> bool | None:
+    """A true/false variable; None when unset or empty."""
+    if value is None or not value.strip():
+        return None
+    return value.strip().lower() in _TRUE

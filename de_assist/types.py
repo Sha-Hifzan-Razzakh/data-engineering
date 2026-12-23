@@ -19,7 +19,8 @@ LABEL_PREFIX: Mapping[EvidenceKind, str] = {"query": "D", "mart": "M", "doc": "S
 SourceKind = Literal["guide", "runbook", "spec", "contract", "dag", "readme", "other"]
 TriggeredBy = Literal["ui", "api", "cli", "airflow", "agent"]
 AnswerStatus = Literal["answered", "partial", "no_answer", "flagged", "error"]
-StepKind = Literal["query", "recipe", "docs"]
+StepKind = Literal["query", "recipe", "docs", "sql"]
+"""``sql`` (ASSIST-10): model-written, read-only SQL, only when no named query or recipe fits."""
 
 Row = tuple[Any, ...]
 
@@ -66,6 +67,13 @@ class QueryResult:
     sql_sha256: str
     missing_sources: tuple[str, ...] = ()
     """Source tables that do not exist in this database (the result is then empty)."""
+    generated_sql: str | None = None
+    """The validated SQL a model wrote (``name == "free_sql"``, ASSIST-10); None for the named
+    queries of the catalog. Such rows are less certain than a reviewed query's."""
+
+    @property
+    def generated(self) -> bool:
+        return self.generated_sql is not None
 
 
 @dataclass(frozen=True)
@@ -148,7 +156,7 @@ class PlanStep:
 
     kind: StepKind
     name: str
-    """Query or recipe name; for ``docs`` the search text."""
+    """Query or recipe name; for ``docs`` the search text; for ``sql`` the question to answer."""
     params: Mapping[str, Any] = field(default_factory=dict)
     reason: str = ""
 

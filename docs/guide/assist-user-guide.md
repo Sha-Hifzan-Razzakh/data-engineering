@@ -38,6 +38,7 @@ The design, with every response shape, is [docs/assist/SPEC.md](../assist/SPEC.m
 13. [API reference](#13-api-reference)
 14. [How numbers are checked](#14-how-numbers-are-checked)
 15. [Troubleshooting](#15-troubleshooting)
+16. [Model-written SQL](#16-model-written-sql)
 
 ---
 
@@ -178,6 +179,7 @@ key) is stored on every analysis.
 | `OPENROUTER_API_KEY` | none | The LLM (default profile) |
 | `OPENAI_API_KEY` | none | Document and question embeddings (default profile) |
 | `INSPECT_API_KEY` | none | When set, every `/api/...` call, assist included, needs `X-API-Key` |
+| `ASSIST_FREE_SQL` | unset (`sql.enabled`: false) | `true`: when no named query or recipe fits, Assist may write its own read-only SQL ([section 16](#16-model-written-sql)); `false` turns it off whatever the config says |
 | `ASSIST_TOKENIZER` | unset | `words`: never load tiktoken; tokens are counted and documents chunked by a word estimate (an index chunked this way is a different collection) |
 | `ASSIST_WRITER_PASSWORD` | `assist_writer` in `.env.example` | Password `de-assist db grant-writer --password-env ASSIST_WRITER_PASSWORD` sets on the writer role; the Airflow compose logs in with it |
 | `DE_DEBUG` | unset | `1` prints tracebacks from `de-assist` |
@@ -596,13 +598,13 @@ With `ASSIST_ENABLED=true` the Inspector app shows a nav group **Assist** (the a
 
 | Page | Route | What it is for |
 |---|---|---|
-| Ask | `/ask` | A question box with an "as of" picker and an "allow recipe runs" toggle. The answer shows `[D1]` chips; each source is a card: D and M rows as a small table (with a line or bar chart when the rows have a date or month column), S as a quoted passage with a link to the file. Every card shows `analysed_at`, `data_as_of`, `business_as_of` and links to its runs. A follow-up continues the conversation |
+| Ask | `/ask` | A question box with an "as of" picker and an "allow recipe runs" toggle. The answer shows `[D1]` chips; each source is a card: D and M rows as a small table (with a line or bar chart when the rows have a date or month column), S as a quoted passage with a link to the file. Every card shows `analysed_at`, `data_as_of`, `business_as_of` and links to its runs. A follow-up continues the conversation. With model-written SQL on, an "allow model-written SQL" toggle too, and its D cards carry the **Model-written SQL** badge with the SQL ([section 16](#16-model-written-sql)) |
 | Analyses | `/analyses` | Every stored analysis, newest first, filtered by text, status, pipeline, run and date range; a row opens its report |
 | Analysis | `/analyses/:id` | One analysis: answer, sources, the plan, the checks (each figure and where it was found), the trace stages and usage. **Re-run** asks the same plan again now; **Compare** opens the diff with a re-run |
 | Compare analyses | `/analyses/:id/compare/:other` | Two analyses side by side: answer and status changes, each source matched by kind, name and params (without the moving window), its as-of then and now, and added, removed and changed rows with the changed cells highlighted |
 | Analytics | `/analytics` | The recipe catalog with each recipe's last run, schedule and freshness (counted from the run or its last check, as the schedule does: `fresh · checked 2.0 h ago` when a later call reused it) |
 | Recipe | `/analytics/:recipe` | A params form and **Run** button, the run history (with how often each run was reused and when its inputs were last checked), and the mart rows of the chosen run (pick by `analysed_at`) with a chart |
-| Raw numbers | `/analytics/queries` | The named query catalog: pick a query, fill its params, run it for the unprocessed rows and their as-of stamps (no planner, no model) |
+| Raw numbers | `/analytics/queries` | The named query catalog: pick a query, fill its params, run it for the unprocessed rows and their as-of stamps (no planner, no model). With model-written SQL on, a **Write SQL** tab (`?tab=sql`): question, Generate, edit, Run |
 | Run report panel | `/runs/:run_id` | "Analyses citing this run": every analysis whose sources include the run (`GET /analyses?run_id=`) |
 
 ![Ask page: the answer with its labelled sources, each with analysed_at, data_as_of and business_as_of](images/assist_ask.png)
@@ -662,7 +664,7 @@ behaviour. There is no git in the image, so chunks indexed there have no `commit
 | Command | Does |
 |---|---|
 | `de-assist index [PATHS]... [--rebuild] [--dry-run] [--json]` | Index the corpus (or the given files and folders) into Qdrant; unchanged files skipped |
-| `de-assist ask "QUESTION" [--as-of T] [--no-recipe-runs] [--conversation ID] [--json]` | One analysis, stored and printed |
+| `de-assist ask "QUESTION" [--as-of T] [--no-recipe-runs] [--conversation ID] [--sql/--no-sql] [--json]` | One analysis, stored and printed; `--sql` / `--no-sql` allows or forbids model-written SQL (default: on when `ASSIST_FREE_SQL`) |
 | `de-assist queries list [--json]` | The query catalog: name, grain, tables read, columns (`--json` adds params schemas) |
 | `de-assist queries run NAME [--param k=v]... [--json]` | One query's raw rows with their as-of |
 | `de-assist recipes list [--json]` | The recipe catalog: version, schedule, mart, inputs |
@@ -672,7 +674,11 @@ behaviour. There is no git in the image, so chunks indexed there have no `commit
 | `de-assist db grant-writer [--role NAME] [--password-env VAR] [--execute] [--dsn DSN] [--owner ROLE]` | Print, or apply as the database owner, the grants that let a role write `assist` and `analytics` only (creates the role when missing) |
 | `de-assist analyses list [--since T] [--until T] [--status S] [--run-id N] [--pipeline ID] [--search TEXT] [--page N] [--page-size N] [--json]` | Stored analyses, newest first |
 | `de-assist analyses show ID [--json]` | One analysis (`--json`: with its trace) |
-| `de-assist health [--json]` | Config, keys, Qdrant and the index, the read database, the store |
+| `de-assist health [--json]` | Config, keys, Qdrant and the index, the read database, the store, model-written SQL on or off |
+| `de-assist sql schema [--refresh] [--json]` | What model-written SQL may read: the schema context the SQL model sees ([section 16](#16-model-written-sql)) |
+| `de-assist sql ask "QUESTION" [--as-of T] [--run/--no-run] [--json]` | Ask the SQL model for a query, check it, run it (one repair); nothing is stored |
+| `de-assist sql run "SELECT ..." [--as-of T] [--json]` | Check and run SQL with the same guards (exit 64 when rejected or refused by the database) |
+| `de-assist sql eval [--golden PATH] [--canned] [--only ID]... [--min-accuracy PCT] [--json]` | Accuracy of the SQL model over the golden set on the demo database |
 | `de-assist version` | The `de_assist` version |
 
 `--param` / `-p` repeats; a key given twice is a usage error. `--json` output is never cut;
@@ -710,7 +716,7 @@ installed. Same `X-API-Key` rule and error envelope as `/api/v1/inspect`:
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/health` | | Always 200: `status` (`ok`, `degraded`, `unavailable`), profile, models, planner, `config_hash`, Qdrant, index (collection, chunks, documents, last indexed), store |
-| POST | `/ask` | `{question (1–2000 chars), conversation_id?, as_of?, allow_recipe_runs?}` | The stored analysis: sources inline, trace |
+| POST | `/ask` | `{question (1–2000 chars), conversation_id?, as_of?, allow_recipe_runs?, allow_sql?}` | The stored analysis: sources inline, trace (`allow_sql: true` while model-written SQL is off: 400) |
 | GET | `/analyses` | `q, status, pipeline_id, run_id, from, to, page, page_size` | `{items, total, page, page_size}` |
 | GET | `/analyses/{id}` | | The analysis with sources, trace and its re-runs |
 | POST | `/analyses/{id}/rerun` | | A new analysis with `rerun_of` set: the stored plan replayed now |
@@ -722,6 +728,11 @@ installed. Same `X-API-Key` rule and error envelope as `/api/v1/inspect`:
 | POST | `/recipes/{name}/run` | `{params, reuse}` (optional) | The mart rows of the run (`triggered_by` `ui` with `X-Assist-Caller: ui`, else `api`) |
 | GET | `/recipes/{name}/runs` | `page, page_size` | Runs of one recipe, newest first |
 | GET | `/marts/{recipe}` | `recipe_run_id` (default: the newest succeeded run), `page, page_size` | Mart rows of one run, with the run |
+| GET | `/sql/schema` | `refresh` | What model-written SQL may read: tables, columns, PII flags, keys, joins, the prompt text (404 while it is off) |
+| POST | `/sql/generate` | `{question, as_of?}` | `{sql, explanation, valid, problems, tables, attempts, model, prompt_version}`: written and checked, not run |
+| POST | `/sql/run` | `{sql, question?, as_of?}` | A `QueryResult` (`name: "free_sql"`, `generated_sql`), through the same checks; a rejection or a database error is 400 |
+
+`/health` has `sql: {enabled, model?, prompt_version?, limit?, allow?}`.
 
 Errors: `BAD_REQUEST` 400, `UNAUTHORIZED` 401, `NOT_FOUND` 404 (unknown analysis, conversation,
 query, recipe or recipe run), `RECIPE_FAILED` 500, `DB_UNAVAILABLE` 503, `UNAVAILABLE` 503 (assist
@@ -786,4 +797,124 @@ The interactive OpenAPI page at `/docs` lists every route and body.
 | `recipe run --scheduled` shows `not_due` after a late load | The recipe already ran today (within 20 h) with default params | `de-assist recipe run NAME --no-reuse` refreshes it now |
 | Old analyses cite S passages that are no longer in the docs | The file changed; old versions stay inactive in Qdrant and the passage text is stored with the analysis | Expected: the stored analysis is the record of what was read |
 
+| `model-written SQL is off: ...` (exit 64, or 404 / 400 from the API) | `ASSIST_FREE_SQL` is not true | Set `ASSIST_FREE_SQL=true` and restart `de-inspect serve` (section 16) |
+| A step is skipped: `model-written SQL rejected after 2 attempts: ...` | The model's query broke a rule twice (a table outside `sql.allow`, an unqualified name, a denied function, ...) | Read the reasons in the analysis' trace; rephrase, or add a named query for the question |
+| A step error: `model-written SQL failed in the database after 2 attempts: ...` | The query failed twice (an unknown column, the statement timeout) | The SQL and each error are in the trace (Model-written SQL); `de-assist sql ask` shows the attempts |
+
 More in [troubleshooting](troubleshooting.md) and the [known issues](known-issues.md#still-open-assist).
+
+---
+
+## 16. Model-written SQL
+
+The named queries and recipes answer most questions. When none of them fits ("how many entities
+does each pipeline load, by load type?"), Assist can write its own read-only SQL for the
+question, run it with every guard the named queries have, and cite its rows as **D** evidence
+marked **Model-written SQL**. It is off by default.
+
+### 16.1 Turning it on
+
+```bash
+export ASSIST_FREE_SQL=true      # or sql.enabled: true in configs/assist.yaml
+de-assist health                 # sql  on model=... prompt_version=sql.v1 limit=500
+```
+
+Restart `de-inspect serve` after changing it: `/health` then reports `sql.enabled: true`, the
+Ask page shows **Allow model-written SQL**, and the Raw numbers page gets a **Write SQL** tab. The
+SQL is written by `sql.llm` when set, else the planner model (on the offline profile a scripted
+fake that knows a few demo questions). `ASSIST_FREE_SQL=false` turns it off whatever the config
+says. Per question: `--sql` / `--no-sql` on `de-assist ask`, `allow_sql` on `POST /ask`, the
+toggle on the Ask page.
+
+Only the LLM planner chooses it (prompt `plan.v2`, which lists the `sql` step as a last
+resort), and only when no named query or recipe fits: a plan that has both keeps the named ones
+and drops the SQL step, and at most one SQL step runs per question. The rule planner (offline)
+never plans it.
+
+### 16.2 What it can read
+
+`sql.allow` lists the tables, as `schema.table` or `schema.*`. The default:
+
+```yaml
+sql:
+  allow: [gold.*, analytics.*, ctl.pipeline, ctl.pipeline_entity, ctl.run, ctl.step_log,
+          ctl.watermark, ctl.reconciliation, ctl.observation, ctl.match_metrics]
+```
+
+Never `src`, `bronze`, `silver`, `quarantine`, `assist` or `gov` unless an entry names them, and
+never the system catalogs (`pg_catalog`, `information_schema`, `pg_*`) whatever the list says.
+Of those, the model sees only the tables that exist and the read role may `SELECT`
+(`de-assist sql schema` prints exactly what it sees): columns and types, descriptions (from
+`e1.catalog`, the recipe registry, the ctl texts in `de_assist/sql/schema.py`, `ctl.column_map`
+and Postgres comments), PII flags, keys, join hints and row estimates. The read role should not
+see `src`, `bronze` or `silver` at all ([operations manual 19.6](operations-manual.md#196-model-written-sql)).
+
+### 16.3 How it is checked
+
+1. **Written** with prompt `sql.v1`: the schema, the question, the current time and the as-of
+   time; rules: allowed tables only, schema-qualified names, explicit columns, arithmetic in
+   SQL, few rows, PII columns only when needed, gold and analytics before ctl for business
+   questions. The reply is `{"sql", "explanation"}`; an empty `sql` means the tables cannot
+   answer (the step is skipped).
+2. **Validated** (`de_assist/sql/validate.py`, sqlglot): exactly one statement; only `SELECT` /
+   `WITH` (`UNION` fine); no `INSERT` / `UPDATE` / `DELETE` / DDL / `COPY` / `SET` anywhere,
+   CTEs included; no `SELECT INTO`, no `FOR UPDATE`; no denied function (`sql.deny_functions`:
+   `pg_sleep`, file and large-object functions, `dblink`, `set_config`, locks, sequences, the XML
+   helpers that run a query given as text, every `pg_*`); every table schema-qualified, allowed
+   and existing. What runs is the statement rendered back from the checked tree (comments gone).
+3. **Run** like a named query: `SELECT * FROM (<sql>) AS q LIMIT <limit + 1>` through the
+   Inspector's read connection, in a read-only transaction with the same statement timeout;
+   PII masked; values JSON-safe; stamped with `analysed_at` (now), `data_as_of` (the oldest
+   last-written time over the tables read), `run_ids` (an output `run_id` column) and
+   `business_as_of` (the latest `month_start` or `quarter` in the rows).
+4. **Repaired once**: a rejection or a database error goes back to the model with the reason
+   (`sql.max_attempts`: 2 tries in all). Still failing, the step is skipped (rejected) or
+   recorded as a step error (database), and the answer goes on with the other evidence.
+5. **Answered** with prompt `answer.v2`: the block is marked `generated="true"` with its SQL, and
+   the model is told such rows are less certain and to say so. The figure check reads its rows
+   like any D item's (never numbers in the SQL text).
+
+A re-run replays the stored SQL (no model call), so the comparison reads the same query.
+
+PII: an output column is masked when its lineage reaches a PII column of a table it read
+(through CTEs and subqueries; a `count(...)` of PII values is not masked). When the lineage
+cannot be traced, every output column named like a PII column of a table it read is masked.
+
+### 16.4 Reading the badge
+
+In the Ask and Analysis pages a D card of model-written SQL has the **Model-written SQL** badge,
+an amber edge, the question it was written for, the note on how it was checked (tables, row
+cap, masked columns) and the SQL in a collapsible block with **Copy**. Treat its figures as a
+draft: check the SQL does what the question means (filters, time window, as-of). The Analysis
+page's trace has every attempt with its problems and errors.
+
+The **Write SQL** tab of Raw numbers does the same by hand: a question, **Generate** (write and
+check), edit the SQL, **Run**, and the rows with their as-of. Nothing is stored.
+
+```bash
+de-assist sql ask "How many entities does each pipeline load, by load type?"
+de-assist sql ask "..." --no-run --json      # the attempts, checked but not run
+de-assist sql run "SELECT pipeline_id, count(*) AS runs FROM ctl.run GROUP BY 1"
+de-assist sql schema | less
+```
+
+### 16.5 Measuring accuracy
+
+`tests/assist/sql/golden.yaml` has 22 questions about the Inspector demo database (runs, steps,
+quarantine counts, checks, gold aggregates), each with the expected rows and a canned query.
+`de-assist sql eval` asks the configured SQL model each question, runs its query and compares
+the rows: order does not matter, columns match by value (names, order and extra columns are
+the model's choice), numbers to 2 decimals.
+
+```bash
+de-inspect demo --create --dsn postgresql://postgres@localhost:5432/e1_inspect_demo
+export INSPECT_DSN=postgresql://postgres@localhost:5432/e1_inspect_demo ASSIST_FREE_SQL=true
+de-assist sql eval                      # the real model: needs OPENROUTER_API_KEY
+de-assist sql eval --only success_rate --json
+de-assist sql eval --canned             # the canned SQL: checks validator, executor, comparison
+de-assist sql eval --min-accuracy 80    # exit 4 below 80 %
+```
+
+It prints each item (ok, attempts, why it failed), the accuracy, the mean attempts and the
+tokens and cost. CI runs the canned half offline; the model half needs a key, so the owner runs
+it after changing the model or the `sql.v1` prompt.

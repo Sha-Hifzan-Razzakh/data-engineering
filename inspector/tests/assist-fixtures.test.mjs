@@ -87,9 +87,23 @@ test("fixture mode answers the GETs the pages make", async () => {
   assert.equal(one.analysis_id, all.items[0].analysis_id);
 });
 
+test("the fixtures were captured with model-written SQL on, and its schema GET is answered", async () => {
+  const health = await assist.health();
+  assert.equal(health.sql?.enabled, true);
+  const schema = await assist.sqlSchema();
+  const names = schema.tables.map((t) => t.name);
+  assert.ok(names.includes("ctl.run") && names.includes("gold.dim_client"));
+  assert.ok(!names.some((n) => /^(src|bronze|silver|quarantine|assist)\./.test(n)), "nothing outside the default allow-list");
+  const client = schema.tables.find((t) => t.name === "gold.dim_client");
+  assert.ok(client.columns.some((c) => c.name === "client_id" && c.pii), "PII flags");
+  assert.equal(typeof schema.text, "string");
+});
+
 test("fixture mode: unknown ids are 404 and every POST is refused", async () => {
   await assert.rejects(assist.analysis("nope"), { status: 404, code: "NOT_FOUND" });
   await assert.rejects(assist.recipeRuns("nope", {}), { status: 404 });
   await assert.rejects(assist.ask({ question: "q" }), { status: 405, code: "FIXTURES" });
   await assert.rejects(assist.runRecipe("freshness_sla", {}), { status: 405, code: "FIXTURES" });
+  await assert.rejects(assist.sqlGenerate({ question: "q" }), { status: 405, code: "FIXTURES" });
+  await assert.rejects(assist.sqlRun({ sql: "SELECT 1 FROM ctl.run" }), { status: 405, code: "FIXTURES" });
 });

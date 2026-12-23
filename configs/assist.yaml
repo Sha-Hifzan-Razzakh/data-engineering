@@ -66,6 +66,33 @@ base:
   analytics:
     allow_recipe_runs: true
 
+  sql:
+    # Model-written SQL (docs/assist/SPEC.md section 16): when no named query or recipe fits,
+    # the planner may ask for one read-only query over the tables below. Off by default;
+    # ASSIST_FREE_SQL=true (or false) overrides `enabled`.
+    enabled: false
+    allow:                        # schema.table or schema.*; system catalogs never
+      - gold.*
+      - analytics.*
+      - ctl.pipeline
+      - ctl.pipeline_entity
+      - ctl.run
+      - ctl.step_log
+      - ctl.watermark
+      - ctl.reconciliation
+      - ctl.observation
+      - ctl.match_metrics
+    limit: 500                    # rows returned at most (max 5000)
+    prompt_version: sql.v1
+    max_attempts: 2               # the first try and one repair (database error or rejection)
+    deny_functions: [pg_sleep*, pg_read_*, pg_ls_*, pg_stat_file, pg_file_*, lo_*, dblink*,
+      set_config, current_setting, pg_terminate_backend, pg_cancel_backend, pg_reload_conf,
+      pg_rotate_logfile, pg_advisory*, pg_try_advisory*, txid_*, pg_current_xact_id*,
+      pg_export_snapshot, pg_notify, nextval, setval, currval, lastval, query_to_*, cursor_to_*,
+      table_to_*, schema_to_*, database_to_*, pg_*]
+    schema_ttl_s: 600             # the schema context the model sees, cached per process
+    # llm: {...}                  # another model for SQL; unset uses the planner model
+
 profiles:
   default:
     llm:

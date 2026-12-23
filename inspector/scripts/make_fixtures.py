@@ -16,8 +16,9 @@ the app filters and pages them in fixture mode (``src/fixtures/index.ts``).
 Inspector with ``ASSIST_ENABLED=true`` (the offline profile on the demo database), so the
 fixtures are what the API returns today. With ``--dsn`` (a demo database, ``de-inspect demo``)
 the script starts that Inspector itself: it indexes the two documents the tests use into an
-on-disk Qdrant, serves the API on a free port, asks the questions, runs a recipe twice (the
-second is reused), captures every GET the pages make and stops the server. ``--base`` uses an
+on-disk Qdrant, serves the API on a free port (with model-written SQL on: ASSIST_FREE_SQL=true),
+asks the questions, runs a recipe twice (the second is reused), writes and runs one SQL query,
+captures every GET the pages make and stops the server. ``--base`` uses an
 Inspector that is already running instead::
 
     de-inspect demo --create --dsn postgresql://postgres@localhost:5432/e1_inspect_demo
@@ -2713,6 +2714,8 @@ ASSIST_OUT = OUT / "assist"
 ASSIST_DOCS = ("docs/e1/runbooks/backfill.md", "docs/guide/troubleshooting.md")
 P1_30 = "How reliable was P1 in the last 30 days?"
 P1_14 = "How reliable was P1 in the last 14 days?"
+#: A question the offline SQL writer knows (de_assist.sql.generate.OFFLINE_SCRIPT).
+SQL_QUESTION = "How many entities does each pipeline load, by load type?"
 
 
 class AssistClient:
@@ -2802,6 +2805,14 @@ def capture_assist(base: str) -> None:
         )
         print(f"recipe run_reliability_daily: run {res['recipe_run_id']} reused={res['reused']}")
 
+    sql_schema = None
+    if (health.get("sql") or {}).get("enabled"):
+        # model-written SQL: the Write SQL tab's two POSTs, then the schema it reads (a GET)
+        made = c.call("POST", "/sql/generate", {"question": SQL_QUESTION})
+        print(f"sql generate: valid={made['valid']} tables={made['tables']}")
+        ran = c.call("POST", "/sql/run", {"sql": made["sql"], "question": SQL_QUESTION})
+        print(f"sql run: {ran['row_count']} rows, masked {ran['params']['masked']}")
+        sql_schema = c.get("/sql/schema")
     analyses = c.all_pages("/analyses")
     details = {a["analysis_id"]: c.get(f"/analyses/{a['analysis_id']}") for a in analyses}
     pairs = [(a1["analysis_id"], r1["analysis_id"]), (a6["analysis_id"], r6["analysis_id"])]
@@ -2832,6 +2843,8 @@ def capture_assist(base: str) -> None:
         "recipe_runs": runs,
         "marts": marts,
     }
+    if sql_schema is not None:
+        files["sql_schema"] = sql_schema
     ASSIST_OUT.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -2862,6 +2875,7 @@ def serve_assist(dsn: str) -> None:
         "ASSIST_CONFIG": str(config),
         "INSPECT_DSN": dsn,
         "ASSIST_DSN": dsn,
+        "ASSIST_FREE_SQL": "true",
         "PYTHONPATH": str(ROOT),
         # usage estimates by words: no tiktoken download (known issue A8)
         "ASSIST_TOKENIZER": "words",

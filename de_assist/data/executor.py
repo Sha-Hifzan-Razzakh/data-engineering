@@ -37,8 +37,11 @@ __all__ = [
     "DataQueryError",
     "QueryParamsError",
     "UnknownQuery",
+    "database_now",
     "render",
     "run_query",
+    "sha256_text",
+    "to_json_value",
     "validate_params",
 ]
 
@@ -83,8 +86,16 @@ def _bind(params: QueryParams, since: datetime | None, until: datetime | None) -
     return out
 
 
-def _sha256(text: str) -> str:
+def sha256_text(text: str) -> str:
+    """sha256 of a query text as run: what ``QueryResult.sql_sha256`` holds."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def database_now(conn: psycopg.Connection[Any]) -> datetime:
+    """The database's transaction start (UTC): the ``analysed_at`` of every read."""
+    row = conn.execute("SELECT now()").fetchone()
+    assert row is not None
+    return utc(row[0])
 
 
 def render(
@@ -122,9 +133,7 @@ def run_query(
     entry = get_query(name)
     p = validate_params(entry, params)
     with read_only(conn, timeout=timeout):
-        row = conn.execute("SELECT now()").fetchone()
-        assert row is not None
-        analysed_at: datetime = utc(row[0])
+        analysed_at = database_now(conn)
         window = resolve_window(
             entry.window,
             since=p.since,
@@ -140,7 +149,7 @@ def run_query(
             shown["until"] = window.until.isoformat()
         plan = entry.plan(conn, p)
         text = plan.sql.as_string(conn)
-        sha = _sha256(text)
+        sha = sha256_text(text)
         if plan.missing or plan.skip:
             return QueryResult(
                 name=entry.name,
@@ -207,16 +216,23 @@ class CatalogQueryRunner:
             raise ValueError("set INSPECT_DSN (or E1BANK_DSN) to read the warehouse")
         return cls(settings.dsn, show_pii=show_pii_from_env(env))
 
+    @property
+    def timeout(self) -> str:
+        """The statement timeout of every read (model-written SQL uses the same)."""
+        return self._timeout
+
     def catalog(self) -> Sequence[QuerySpec]:
         return catalog()
 
     def run(self, name: str, params: Mapping[str, Any]) -> QueryResult:
         get_query(name)  # unknown names fail before a connection is opened
-        with self._connection() as conn:
+        with self.connection() as conn:
             return run_query(conn, name, params, show_pii=self.show_pii, timeout=self._timeout)
 
     @contextmanager
-    def _connection(self) -> Iterator[psycopg.Connection[Any]]:
+    def connection(self) -> Iterator[psycopg.Connection[Any]]:
+        """An autocommit connection from the pool or the DSN (the caller opens ``read_only``);
+        model-written SQL (``de_assist.sql.executor``) reads through the same one."""
         if self._pool is not None:
             with self._pool.connection() as conn:
                 if not conn.autocommit:

@@ -5,11 +5,12 @@ import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { useLoad } from "../../api";
-import { assist, type Analysis as A, type RetrievalSearch } from "../../api/assist";
+import { assist, FREE_SQL, type Analysis as A, type RetrievalSearch, type SqlRun } from "../../api/assist";
 import { JsonView } from "../../components/CodeView";
 import { HBars } from "../../components/charts";
 import { AnalysisStatusChip, AssistError, AssistGate, fmtCost, ParamsText, Sha, When } from "../../components/assist/common";
 import { AnswerBlock, LabelChip, SourceList } from "../../components/assist/evidence";
+import { SqlBadge, SqlBlock } from "../../components/assist/sql";
 import { DataTable } from "../../components/DataTable";
 import { DASH, fmtInt, fmtNum } from "../../components/format";
 import { Badge, Crumbs, Empty, ErrorBox, KV, Section, Tile, Toc, type SectionState, type TocItem } from "../../components/ui";
@@ -35,6 +36,28 @@ const STEP_LINK: Record<string, (name: string) => string> = {
   recipe: (n) => `/analytics/${encodeURIComponent(n)}`,
 };
 
+// ---------------------------------------------------------------- model-written SQL in the trace
+function SqlRunView({ r }: { r: SqlRun }) {
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <KV items={[
+        ["Question", r.question],
+        ["Outcome", r.ran ? <>ran, {fmtInt(r.rows)} rows{r.replayed && " (a re-run: the stored SQL, no model call)"}</> : <span className="s-warn">{r.failure ?? "not run"}{r.error ? `: ${r.error}` : ""}</span>],
+        ["Model", <>{r.model ?? DASH} · prompt {r.prompt_version ?? DASH}</>],
+        ["Usage", r.usage ? <code>{JSON.stringify(r.usage)}</code> : DASH],
+      ]} />
+      {r.attempts.map((t, i) => (
+        <div key={i} style={{ marginTop: 6 }}>
+          <SqlBlock sql={t.sql || "(no SQL)"} title={`Attempt ${i + 1}: ${t.valid ? (t.error ? "valid, failed in the database" : "valid") : "rejected"}`} open={!t.valid || !!t.error} />
+          {t.explanation && <p className="note" style={{ margin: "0 0 4px" }}>{t.explanation}</p>}
+          {t.problems.map((p, j) => <div key={j} className="s-warn" style={{ fontSize: 12.5 }}>! {p}</div>)}
+          {t.error && <div className="s-warn" style={{ fontSize: 12.5 }}>! database: {t.error}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- 3 Plan
 function Plan({ a }: { a: A }) {
   const c = a.checks;
@@ -51,14 +74,22 @@ function Plan({ a }: { a: A }) {
           rowKey={(s) => s.i}
           columns={[
             { key: "i", label: "#", render: (s) => s.i + 1 },
-            { key: "kind", label: "Kind", render: (s) => <Badge tone={s.kind === "recipe" ? "accent" : undefined}>{s.kind}</Badge> },
+            { key: "kind", label: "Kind", render: (s) => (s.kind === "sql" ? <SqlBadge /> : <Badge tone={s.kind === "recipe" ? "accent" : undefined}>{s.kind}</Badge>) },
             { key: "name", label: "Step", render: (s) => (STEP_LINK[s.kind] ? <Link to={STEP_LINK[s.kind](s.name)}><code>{s.name}</code></Link> : <span>{s.name}</span>) },
-            { key: "params", label: "Params", render: (s) => <ParamsText params={s.params} /> },
+            {
+              key: "params", label: "Params", render: (s) =>
+                s.kind === "sql" ? (
+                  typeof s.params?.sql === "string" ? <span className="muted">the SQL that ran (re-runs replay it): see its source</span> : <span className="muted">none ran</span>
+                ) : <ParamsText params={s.params} />,
+            },
             { key: "reason", label: "Why", render: (s) => <span className="muted">{s.reason}</span> },
             {
               key: "ev", label: "Evidence", render: (s) => {
                 const kind = s.kind === "recipe" ? "mart" : s.kind === "docs" ? "doc" : "query";
-                const got = evidence.filter((e) => e.kind === kind && (kind === "doc" || e.name === s.name));
+                const name = s.kind === "sql" ? FREE_SQL : s.name;
+                const got = evidence.filter(
+                  (e) => e.kind === kind && (kind === "doc" || (e.name === name && (s.kind !== "sql" || e.params?.question === s.name))),
+                );
                 return got.length ? <span className="nowrap">{got.map((e) => <LabelChip key={e.label} label={e.label} scope={a.analysis_id} />)}</span> : <span className="muted">none</span>;
               },
             },
@@ -216,6 +247,11 @@ function TraceView({ a }: { a: A }) {
           </>
         )}
       </Lazy>
+      {!!t.sql?.length && (
+        <Lazy title="Model-written SQL" sub={t.sql.map((r) => (r.ran ? `ran${r.replayed ? " (replayed)" : ""} · ${r.attempts.length} attempt(s)` : r.failure ?? "not run")).join("; ")}>
+          {() => <>{t.sql?.map((r, i) => <SqlRunView key={i} r={r} />)}</>}
+        </Lazy>
+      )}
       <Lazy title="Retrieval" sub={t.retrieval?.searches?.length ? `${t.retrieval.searches.length} search${t.retrieval.searches.length === 1 ? "" : "es"}` : "no document search"}>
         {() => (t.retrieval?.searches?.length ? t.retrieval.searches.map((s, i) => <Search key={i} s={s} labels={labels} scope={a.analysis_id} />) : <Empty>No document search in this analysis.</Empty>)}
       </Lazy>

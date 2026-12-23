@@ -77,8 +77,9 @@ def test_evidence_without_payload_is_refused() -> None:
 
 def test_registry_versions_and_lookup() -> None:
     assert {"answer.v1", "condense.v1", "plan.v1"} <= set(prompts.PROMPTS)
-    assert prompts.versions("answer") == ["v1"]
-    assert prompts.get("answer").key == "answer.v1"
+    # answer.v2 (ASSIST-10): answer.v1 plus model-written SQL blocks; the latest
+    assert prompts.versions("answer") == ["v1", "v2"]
+    assert prompts.get("answer").key == "answer.v2"
     assert prompts.get("answer", "v1") is prompts.get("answer.v1")
     for p in prompts.PROMPTS.values():
         assert p.changelog, f"{p.key} has no changelog"
@@ -154,7 +155,7 @@ def test_parse_plan_keeps_valid_steps_and_says_why_others_went() -> None:
 {"steps": [
   {"kind": "recipe", "name": "run_reliability_daily", "params": {"days": 30}, "reason": "rate"},
   {"kind": "recipe", "name": "run_reliability_daily", "params": {"days": 30}},
-  {"kind": "sql", "name": "x"},
+  {"kind": "magic", "name": "x"},
   {"kind": "docs", "name": "  P1 retries  "},
   {"kind": "query", "name": "run_list", "params": []},
   {"kind": "query", "name": "freshness"}

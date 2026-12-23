@@ -4,12 +4,13 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 
-import type { Analysis, Source } from "../../api/assist";
+import { generatedSql, type Analysis, type Source } from "../../api/assist";
 import { fmtInt, fmtNum } from "../format";
 import { Badge } from "../ui";
 import { AnalysisStatusChip, ParamsText, RunLinks, Sha, TimeStrip, When } from "./common";
 import { ResultChart, ResultTable } from "./results";
 import { answerParts, issueText } from "./rows";
+import { SqlBadge, SqlBlock, ValidationNote } from "./sql";
 
 /** The repo the S passages link into: `VITE_REPO_URL` at build time (a fork, a mirror, GitHub Enterprise), else upstream. */
 export const DEFAULT_REPO_URL = "https://github.com/Sha-Hifzan-Razzakh/data-engineering";
@@ -135,14 +136,26 @@ function Stamps({ s }: { s: Source }) {
   );
 }
 
+/** Params of model-written SQL shown elsewhere on its card (the question, the SQL, the checks). */
+const SQL_PARAMS = ["sql", "question", "tables", "masked", "limit"];
+
 function DataCard({ s, scope, reused, highlightRow }: { s: Source; scope: string; reused: boolean | null | undefined; highlightRow?: number | null }) {
   const mart = s.kind === "mart";
+  const sql = generatedSql(s);
+  const question = typeof s.params?.question === "string" ? s.params.question : null;
   return (
-    <article className="src-card" id={srcId(scope, s.label)}>
+    <article className={`src-card${sql ? " generated" : ""}`} id={srcId(scope, s.label)}>
       <header>
         <span className="label">{s.label}</span>
         <Badge tone={mart ? "accent" : undefined}>{KIND_TEXT[s.kind]}</Badge>
-        {mart ? <Link to={`/analytics/${s.name}`}><code>{s.name}</code></Link> : <Link to={`/analytics/queries?q=${s.name}`}><code>{s.name}</code></Link>}
+        {sql && <SqlBadge />}
+        {mart ? (
+          <Link to={`/analytics/${s.name}`}><code>{s.name}</code></Link>
+        ) : sql ? (
+          <Link to="/analytics/queries?tab=sql" title="Write and run SQL with the same checks"><code>{s.name}</code></Link>
+        ) : (
+          <Link to={`/analytics/queries?q=${s.name}`}><code>{s.name}</code></Link>
+        )}
         <span className="right">
           {mart && reused != null && (
             <Badge tone={reused ? undefined : "accent"} title={reused ? "Rows read back from an earlier recipe run with the same inputs (same fingerprint)" : "The recipe ran for this analysis"}>
@@ -152,8 +165,17 @@ function DataCard({ s, scope, reused, highlightRow }: { s: Source; scope: string
           {mart && s.recipe_run_id != null && <Link to={`/analytics/${s.name}?run=${s.recipe_run_id}`}>recipe run #{s.recipe_run_id}</Link>}
         </span>
       </header>
-      <div className="params">params <ParamsText params={s.params} /></div>
+      {sql && question && <div className="sql-question">for “{question}”</div>}
+      {(!sql || Object.keys(s.params ?? {}).some((k) => !SQL_PARAMS.includes(k))) && (
+        <div className="params">params <ParamsText params={s.params} skip={sql ? SQL_PARAMS : []} /></div>
+      )}
       <Stamps s={s} />
+      {sql && (
+        <>
+          <ValidationNote params={s.params} />
+          <SqlBlock sql={sql} />
+        </>
+      )}
       {s.columns && s.rows && (
         <>
           <ResultChart columns={s.columns} rows={s.rows} />
@@ -201,7 +223,7 @@ export function SourceCard({ s, scope, reused, highlightRow }: { s: Source; scop
 }
 
 const GROUPS: { kind: Source["kind"]; title: string; note: string }[] = [
-  { kind: "query", title: "Raw numbers (D)", note: "Rows of the named queries, as read from the warehouse: no processing." },
+  { kind: "query", title: "Raw numbers (D)", note: "Rows of the named queries (or of model-written SQL, marked so), as read from the warehouse: no processing." },
   { kind: "mart", title: "Processed analytics (M)", note: "Rows of an analytics recipe's mart: computed for this analysis, or reused from a run with the same inputs." },
   { kind: "doc", title: "Documents (S)", note: "Passages of the indexed docs, runbooks and configs." },
 ];

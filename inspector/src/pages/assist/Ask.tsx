@@ -1,11 +1,12 @@
 // Assist screen: Ask (docs/assist/SPEC.md section 11). A question box (Enter sends, Shift+Enter is a new line), an
-// optional as-of time and the "allow recipe runs" switch; the conversation as a thread of analyses. The conversation
+// optional as-of time, the "allow recipe runs" switch and, when the server has it on (health sql.enabled), the
+// "allow model-written SQL" switch (section 16); the conversation as a thread of analyses. The conversation
 // id lives in the URL (?c=), so a reload or a shared link shows the same thread; follow-ups send it with the question.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { assist, type Analysis } from "../../api/assist";
-import { AssistError, AssistGate, HealthLine, localToIso } from "../../components/assist/common";
+import { assistHealth, AssistError, AssistGate, HealthLine, localToIso } from "../../components/assist/common";
 import { AnswerBlock, SourceList } from "../../components/assist/evidence";
 import { fmtTime } from "../../components/format";
 import { Badge } from "../../components/ui";
@@ -73,9 +74,19 @@ function Thread() {
   const [question, setQuestion] = useState(params.get("q") ?? "");
   const [asOf, setAsOf] = useState("");
   const [allowRecipes, setAllowRecipes] = useState(true);
+  const [sqlOn, setSqlOn] = useState(false); // the server allows model-written SQL (health)
+  const [allowSql, setAllowSql] = useState(true);
   const own = useRef<string | null>(null); // the conversation this page started: no need to reload it
   const bottom = useRef<HTMLDivElement>(null);
   const busy = turns.some((t) => t.pending);
+
+  useEffect(() => {
+    let live = true;
+    assistHealth().then((h) => live && setSqlOn(!!h.sql?.enabled), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // a conversation from the URL: its messages, then the analysis of each answer
   useEffect(() => {
@@ -120,7 +131,13 @@ function Thread() {
     setQuestion("");
     window.setTimeout(() => bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }), 50);
     assist
-      .ask({ question: text, conversation_id: conv ?? undefined, as_of: iso ?? undefined, allow_recipe_runs: allowRecipes })
+      .ask({
+        question: text,
+        conversation_id: conv ?? undefined,
+        as_of: iso ?? undefined,
+        allow_recipe_runs: allowRecipes,
+        allow_sql: sqlOn ? allowSql : undefined,
+      })
       .then(
         (analysis) => {
           setTurns((ts) => ts.map((t) => (t.key === key ? { ...t, pending: false, analysis } : t)));
@@ -208,6 +225,11 @@ function Thread() {
           <label title="Allow the agent to run an analytics recipe (it reuses a stored run with the same inputs when there is one)">
             <input type="checkbox" checked={allowRecipes} onChange={(e) => setAllowRecipes(e.target.checked)} /> Allow recipe runs
           </label>
+          {sqlOn && (
+            <label title="When no named query or recipe fits, let the assistant write its own read-only SQL (checked, run read-only, PII masked, marked Model-written SQL)">
+              <input type="checkbox" checked={allowSql} onChange={(e) => setAllowSql(e.target.checked)} /> Allow model-written SQL
+            </label>
+          )}
           <span className="muted" style={{ fontSize: 12 }}>{question.length}/2000</span>
           <span style={{ marginLeft: "auto" }} />
           <button className="primary" onClick={send} disabled={busy || !question.trim()}>{busy ? "Analysing…" : "Ask"}</button>

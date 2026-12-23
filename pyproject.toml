@@ -49,6 +49,7 @@ assist = [
     "httpx>=0.27",
     "pydantic>=2.8",
     "psycopg-pool>=3.2",
+    "sqlglot>=26",  # ASSIST-10: validating model-written SQL (de_assist/sql/validate.py)
 ]
 azure = [
     "azure-identity>=1.16",

@@ -108,10 +108,15 @@ class AnswerEngine:
         strict_citations: bool = True,
         model_name: str | None = None,
         json_mode: bool | None = None,
+        generated_prompt_version: str = "answer.v2",
     ) -> None:
         prompts.get(prompt_version)  # an unknown version fails at construction, not per answer
+        prompts.get(generated_prompt_version)
         self.llm = llm
         self.prompt_version = prompt_version
+        self.generated_prompt_version = generated_prompt_version
+        """Used instead when the evidence holds model-written SQL rows (ASSIST-10): its prompt
+        says those rows are less certain. Answers without them keep ``prompt_version``."""
         self.prompt_rows = prompt_rows
         self.strict_citations = strict_citations
         self.model_name = model_name or _model_name(llm)
@@ -145,6 +150,7 @@ class AnswerEngine:
             v = no_answer()
             trace.validation = v
             return self._finish(v.status, v.text, trace, started, {"reason": "no_evidence"}), trace
+        version = self.version_for(evidence)
         try:
             trace.prompt = prompts.build_answer_prompt(
                 question,
@@ -152,7 +158,7 @@ class AnswerEngine:
                 history=history,
                 as_of=as_of,
                 prompt_rows=self.prompt_rows,
-                version=self.prompt_version,
+                version=version,
             )
             parsed = None
             last_format_error = ""
@@ -189,6 +195,12 @@ class AnswerEngine:
                 status = "flagged"
         ans = self._finish(status, v.text, trace, started, None)
         return replace(ans, claims=claims, used_labels=v.used_labels), trace
+
+    def version_for(self, evidence: Sequence[Evidence]) -> str:
+        """The prompt version an answer over ``evidence`` uses."""
+        if prompts.has_generated(evidence) and self.prompt_version == "answer.v1":
+            return self.generated_prompt_version
+        return self.prompt_version
 
     async def _call(self, trace: AnswerTrace) -> str:
         assert trace.prompt is not None
@@ -230,7 +242,7 @@ class AnswerEngine:
             text=text,
             checks=checks,
             model=self.model_name,
-            prompt_version=self.prompt_version,
+            prompt_version=trace.prompt.version if trace.prompt else self.prompt_version,
             tokens_in=trace.usage.tokens_in,
             tokens_out=trace.usage.tokens_out,
             cost_usd=trace.usage.cost_usd,
