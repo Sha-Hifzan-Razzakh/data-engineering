@@ -413,6 +413,10 @@ Evidence is labelled in order D1…, M1…, S1… and rendered for the prompt:
   pipe table (at most 50 rows per item in the prompt; the stored analysis keeps up to 500);
 * S: document, section, text.
 
+Each item is one `<evidence label="D1" kind="query|mart|doc" ...>` block; the question follows
+the last block as `Question: ...` (after `Asked as of: ...` when the question is about a past
+time). Rendering is deterministic, so the prompt's sha256 identifies it.
+
 ### 7.2 Output
 
 The prompt (versioned in `answer/prompts.py`, `answer.v1`) asks for JSON:
@@ -432,10 +436,15 @@ model text.
 ### 7.4 Figure check (`answer/figures.py`)
 
 For every claim, every number it prints (integers, decimals, percentages, money; thousands
-separators and `%` normalised; dates excluded) must equal a value in one of the claim's cited
-D/M rows (after rounding to the cell's precision) or appear in a cited S passage. A claim that
-fails is kept, marked `issues=["unsupported_figure:<n>"]`, and the answer status becomes
-`flagged`. The checks block of the trace lists every figure and where it was found.
+separators, `%`, `AED`/`USD` and `K`/`M`/`bn` normalised; dates, times, labels and identifiers
+like `P1` excluded) must equal a value in one of the claim's cited D/M rows (the cell rounded to
+the figure's own printed precision, so `91.7%` matches `91.67`; percentages compare to the cell
+as is, 0–100; an unsigned figure also matches a negative cell) or appear in a cited S passage.
+Only the rows shown in the prompt count; the item's `params` and `row_count` count as cells.
+Figures in the answer text that no claim prints are checked against all used labels. A claim
+that fails is kept, marked `issues=["unsupported_figure:<n>"]`, and the answer status becomes
+`flagged`. The checks block of the trace lists every figure and where it was found (label, row,
+column), or the uncited label it was found in instead.
 
 ### 7.5 Trace
 
