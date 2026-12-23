@@ -4,6 +4,7 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { api, useLoad } from "../api";
+import CitingAnalyses from "../components/assist/CitingAnalyses";
 import { BandBar, HBars, SERIES, Sparkline, Waterfall, type WaterfallBar } from "../components/charts";
 import { JsonView } from "../components/CodeView";
 import { DataTable } from "../components/DataTable";
@@ -415,7 +416,14 @@ export default function RunReport() {
           </div>
         )}
       </div>
-      <Load state={rep}>{(r) => <Body r={r} />}</Load>
+      <Load state={rep}>
+        {(r) => (
+          <>
+            <Body r={r} />
+            <CitingAnalyses runId={r.run.run_id} pipelineId={r.run.pipeline_id} />
+          </>
+        )}
+      </Load>
     </>
   );
 }
