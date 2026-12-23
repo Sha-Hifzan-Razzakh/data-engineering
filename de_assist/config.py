@@ -283,6 +283,92 @@ class AnalyticsConfig(_Strict):
     """Default for ``/ask``: may the agent run a recipe when no stored result fits."""
 
 
+# --------------------------------------------------------------------------- model-written SQL
+#: What model-written SQL may read by default: the business marts and the run history. Never
+#: src, bronze, silver, quarantine, assist or gov unless an entry names them.
+DEFAULT_SQL_ALLOW = (
+    "gold.*",
+    "analytics.*",
+    "ctl.pipeline",
+    "ctl.pipeline_entity",
+    "ctl.run",
+    "ctl.step_log",
+    "ctl.watermark",
+    "ctl.reconciliation",
+    "ctl.observation",
+    "ctl.match_metrics",
+)
+#: Functions model-written SQL may not call (glob patterns, case-insensitive): sleeping, files,
+#: large objects, other connections, settings, locks, transaction ids, sequences, and the XML
+#: helpers that run a query given as text (they would read around the allow-list).
+DEFAULT_SQL_DENY_FUNCTIONS = (
+    "pg_sleep*",
+    "pg_read_*",
+    "pg_ls_*",
+    "pg_stat_file",
+    "pg_file_*",
+    "lo_*",
+    "dblink*",
+    "set_config",
+    "current_setting",
+    "pg_terminate_backend",
+    "pg_cancel_backend",
+    "pg_reload_conf",
+    "pg_rotate_logfile",
+    "pg_advisory*",
+    "pg_try_advisory*",
+    "txid_*",
+    "pg_current_xact_id*",
+    "pg_export_snapshot",
+    "pg_notify",
+    "nextval",
+    "setval",
+    "currval",
+    "lastval",
+    "query_to_*",
+    "cursor_to_*",
+    "table_to_*",
+    "schema_to_*",
+    "database_to_*",
+    "pg_*",
+)
+_SQL_ALLOW_ENTRY = re.compile(r"^[a-z_][a-z0-9_]*\.(\*|[a-z_][a-z0-9_]*)$")
+SYSTEM_SCHEMAS = frozenset({"pg_catalog", "information_schema", "pg_toast"})
+
+
+class SqlConfig(_Strict):
+    """Model-written SQL (SPEC section 16): off by default; ``ASSIST_FREE_SQL=true`` turns it on.
+
+    When no named query or recipe fits a question, the planner may ask the SQL model for one
+    read-only query over the tables of ``allow``; it is checked (``de_assist.sql.validate``) and
+    run like a named query (read-only, statement timeout, PII masked, time-stamped).
+    """
+
+    enabled: bool = False
+    allow: list[str] = Field(default_factory=lambda: list(DEFAULT_SQL_ALLOW))
+    """``schema.table`` or ``schema.*``; system catalogs are never readable, whatever it says."""
+    limit: int = Field(default=500, ge=1, le=5000)
+    """Rows a query returns at most (the executor reads one more to see whether it was cut)."""
+    prompt_version: str = "sql.v1"
+    max_attempts: int = Field(default=2, ge=1, le=5)
+    """Tries per question: the first, then repairs with the database error or the rejection."""
+    deny_functions: list[str] = Field(default_factory=lambda: list(DEFAULT_SQL_DENY_FUNCTIONS))
+    schema_ttl_s: int = Field(default=600, ge=0)
+    """How long the schema context the model sees is cached per process (0: never cached)."""
+    llm: LLMConfig | None = None
+    """Model that writes the SQL; none uses the planner model."""
+
+    @model_validator(mode="after")
+    def _check(self) -> SqlConfig:
+        bad = [a for a in self.allow if not _SQL_ALLOW_ENTRY.match(a)]
+        if bad:
+            raise ValueError(f"sql.allow: use schema.table or schema.* (lower case): {bad}")
+        system = [a for a in self.allow if a.split(".", 1)[0] in SYSTEM_SCHEMAS]
+        if system or any(a.startswith("pg_") for a in self.allow):
+            raise ValueError(f"sql.allow: system catalogs are never readable: {system}")
+        return self
+
+
 # --------------------------------------------------------------------------- the config
 class AssistConfig(_Strict):
     profile: str = "offline"
@@ -298,10 +384,16 @@ class AssistConfig(_Strict):
     answer: AnswerConfig = AnswerConfig()
     planner: PlannerConfig = PlannerConfig()
     analytics: AnalyticsConfig = AnalyticsConfig()
+    sql: SqlConfig = SqlConfig()
 
     @property
     def planner_model(self) -> LLMConfig:
         return self.planner_llm or self.llm
+
+    @property
+    def sql_model(self) -> LLMConfig:
+        """The model that writes SQL: ``sql.llm``, else the planner model."""
+        return self.sql.llm or self.planner_model
 
     def config_hash(self) -> str:
         """sha256 of the resolved config. It holds no secrets: keys are read from the environment
@@ -439,7 +531,8 @@ def load_config(
     settings: AssistSettings | None = None,
 ) -> AssistConfig:
     """The config for ``profile`` (default: ``settings.profile``) from ``path`` (default:
-    ``settings.config_path``). A missing file falls back to the built-in profiles."""
+    ``settings.config_path``). A missing file falls back to the built-in profiles.
+    ``ASSIST_FREE_SQL`` (``settings.free_sql``), when set, decides ``sql.enabled``."""
     s = settings or AssistSettings.from_env()
     chosen = profile or s.profile
     if chosen not in PROFILES:
@@ -452,4 +545,7 @@ def load_config(
             raise ConfigError(f"{file}: expected a mapping")
     else:
         data = {"base": {}, "profiles": _default_profiles()}
-    return config_from_mapping(data, chosen)
+    cfg = config_from_mapping(data, chosen)
+    if s.free_sql is not None and s.free_sql != cfg.sql.enabled:  # ASSIST_FREE_SQL wins
+        cfg = cfg.model_copy(update={"sql": cfg.sql.model_copy(update={"enabled": s.free_sql})})
+    return cfg

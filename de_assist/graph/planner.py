@@ -41,6 +41,10 @@ from de_assist.types import PlanStep, QuerySpec, RecipeSpec, SourceKind, Turn
 
 DOC_PARAMS = frozenset({"top_k", "source_kinds"})
 """The only params a ``docs`` step takes."""
+SQL_PARAMS = frozenset({"sql", "as_of"})
+"""The only params an ``sql`` step takes: the SQL a re-run replays, and an as-of time."""
+SQL_OFF = "model-written SQL is off (sql.enabled / ASSIST_FREE_SQL)"
+SQL_NOT_FALLBACK = "model-written SQL is only the fallback: a named query or recipe was planned"
 MAX_DOC_TOP_K = 20
 SOURCE_KINDS = frozenset(get_args(SourceKind))
 
@@ -145,18 +149,34 @@ def _check_docs(step: PlanStep) -> str | None:
     return None
 
 
+def _check_sql(step: PlanStep, allow_sql: bool) -> str | None:
+    if not allow_sql:
+        return SQL_OFF
+    if not step.name.strip():
+        return "empty question"
+    unknown = set(step.params) - SQL_PARAMS
+    if unknown:
+        return f"unknown params {sorted(unknown)} (sql takes none)"
+    if "sql" in step.params and not isinstance(step.params["sql"], str):
+        return "sql must be text"
+    return None
+
+
 def validate_steps(
     steps: Sequence[PlanStep],
     *,
     queries: Sequence[QuerySpec],
     recipes: Sequence[RecipeSpec],
     max_steps: int = 6,
+    allow_sql: bool = False,
 ) -> tuple[list[PlanStep], list[str]]:
     """The steps that fit the catalogs, and one reason per dropped step.
 
     A step is dropped when its name is not in the catalog the runner offers, when its params
     model refuses its params (unknown names, wrong types, ``since`` after ``until``), when it
-    repeats an earlier step, or when ``max_steps`` are already kept.
+    repeats an earlier step, or when ``max_steps`` are already kept. An ``sql`` step
+    (model-written SQL, ASSIST-10) needs ``allow_sql``; it is the fallback, so it is dropped
+    when the plan also has a query or recipe step, and only one is kept.
     """
     q_specs = {s.name: s for s in queries}
     r_specs = {s.name: s for s in recipes}
@@ -172,6 +192,10 @@ def validate_steps(
         elif step.kind == "docs":
             reason = None if step.name.strip() else "empty search text"
             reason = reason or _check_docs(step)
+        elif step.kind == "sql":
+            reason = _check_sql(step, allow_sql)
+            if reason is None and any(k.kind == "sql" for k in kept):
+                reason = "only one model-written SQL step per question"
         else:
             reason = f"unknown kind {step.kind!r}"
         if reason is not None:
@@ -191,6 +215,9 @@ def validate_steps(
             continue
         seen.add(key)
         kept.append(PlanStep(step.kind, step.name, params, step.reason))
+    if any(s.kind == "sql" for s in kept) and any(s.kind in ("query", "recipe") for s in kept):
+        problems += [f"sql {s.name!r}: {SQL_NOT_FALLBACK}" for s in kept if s.kind == "sql"]
+        kept = [s for s in kept if s.kind != "sql"]
     return kept, problems
 
 
@@ -321,12 +348,19 @@ class RulePlanner:
     (processed rows), with the pipeline and the window the question names where the step takes
     them. A how / why / what-is question, or one no topic matches, adds a doc search with the
     question as its text. At most ``max_steps`` steps, in topic order.
+
+    It never plans model-written SQL by itself. ``sql_hook`` is a test hook: when it says yes
+    for a question that no topic matches and SQL is allowed, an ``sql`` step is planned (with
+    the doc search), as the LLM planner would.
     """
 
     name = "rules"
 
-    def __init__(self, *, max_steps: int = 6) -> None:
+    def __init__(
+        self, *, max_steps: int = 6, sql_hook: Callable[[str], bool] | None = None
+    ) -> None:
         self.max_steps = max_steps
+        self.sql_hook = sql_hook
 
     async def plan(
         self,
@@ -345,8 +379,9 @@ class RulePlanner:
         queries: Sequence[QuerySpec],
         recipes: Sequence[RecipeSpec],
         history: Sequence[Turn] = (),
+        allow_sql: bool = False,
     ) -> PlanOutcome:
-        return self.plan_steps(question, queries=queries, recipes=recipes)
+        return self.plan_steps(question, queries=queries, recipes=recipes, allow_sql=allow_sql)
 
     def plan_steps(
         self,
@@ -354,6 +389,7 @@ class RulePlanner:
         *,
         queries: Sequence[QuerySpec],
         recipes: Sequence[RecipeSpec],
+        allow_sql: bool = False,
     ) -> PlanOutcome:
         started = time.perf_counter()
         q_props = {s.name: _props(s.params_schema) for s in queries}
@@ -392,13 +428,16 @@ class RulePlanner:
                             f"processed {topic.name} figures",
                         )
                     )
+        if not steps and allow_sql and self.sql_hook is not None and self.sql_hook(question):
+            text = " ".join(question.split())
+            steps.append(PlanStep("sql", text, {}, "no named query fits (test hook)"))
         wants_docs = bool(_DOCS.search(question)) or not steps
         if wants_docs:
             docs = PlanStep("docs", " ".join(question.split()), {}, "what the docs say")
             # keep room for the doc search: a how/why question needs the passage most
             steps = [*steps[: self.max_steps - 1], docs]
         kept, problems = validate_steps(
-            steps, queries=queries, recipes=recipes, max_steps=self.max_steps
+            steps, queries=queries, recipes=recipes, max_steps=self.max_steps, allow_sql=allow_sql
         )
         return PlanOutcome(
             kept,
@@ -410,7 +449,11 @@ class RulePlanner:
 
 # --------------------------------------------------------------------------- LLM
 class LLMPlanner:
-    """The planner model picks the steps (``plan.v1``); every step is checked before use."""
+    """The planner model picks the steps (``plan.v1``); every step is checked before use.
+
+    With model-written SQL allowed (ASSIST-10) the prompt is ``sql_prompt_version``
+    (``plan.v2``), which offers the ``sql`` step kind as a last resort; otherwise
+    ``prompt_version``, so plans without SQL keep their prompt."""
 
     name = "llm"
 
@@ -422,11 +465,14 @@ class LLMPlanner:
         prompt_version: str = "plan.v1",
         fallback: RulePlanner | None = None,
         clock: Callable[[], datetime] | None = None,
+        sql_prompt_version: str = "plan.v2",
     ) -> None:
         prompts.get(prompt_version)  # unknown versions fail at construction
+        prompts.get(sql_prompt_version)
         self.llm = llm
         self.max_steps = max_steps
         self.prompt_version = prompt_version
+        self.sql_prompt_version = sql_prompt_version
         self.fallback = fallback
         self.clock = clock or (lambda: datetime.now(UTC))
 
@@ -450,6 +496,7 @@ class LLMPlanner:
         queries: Sequence[QuerySpec],
         recipes: Sequence[RecipeSpec],
         history: Sequence[Turn] = (),
+        allow_sql: bool = False,
     ) -> PlanOutcome:
         started = time.perf_counter()
         rendered = prompts.build_plan_prompt(
@@ -459,7 +506,7 @@ class LLMPlanner:
             now=self.clock(),
             history=history,
             max_steps=self.max_steps,
-            version=self.prompt_version,
+            version=self.sql_prompt_version if allow_sql else self.prompt_version,
         )
         out = PlanOutcome(
             [], planner="llm", prompt_version=rendered.version, prompt_sha256=rendered.sha256
@@ -475,13 +522,19 @@ class LLMPlanner:
             out.usage = llm_usage(response, [rendered.system, rendered.user], out.raw)
             parsed, problems = prompts.parse_plan(out.raw, max_steps=self.max_steps)
             out.steps, more = validate_steps(
-                parsed, queries=queries, recipes=recipes, max_steps=self.max_steps
+                parsed,
+                queries=queries,
+                recipes=recipes,
+                max_steps=self.max_steps,
+                allow_sql=allow_sql,
             )
             out.problems = [*problems, *more]
         except Exception as exc:  # the model or its reply failed: fall back, never crash
             out.error = f"{type(exc).__name__}: {str(exc)[:300]}"
         if not out.steps and self.fallback is not None:
-            fb = self.fallback.plan_steps(question, queries=queries, recipes=recipes)
+            fb = self.fallback.plan_steps(
+                question, queries=queries, recipes=recipes, allow_sql=allow_sql
+            )
             out.steps = fb.steps
             out.problems = [*out.problems, *fb.problems]
             out.planner = "llm>rules"

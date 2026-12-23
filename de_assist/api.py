@@ -17,6 +17,10 @@ it too.
 
 ``triggered_by`` of a recipe run is ``ui`` when the request carries ``X-Assist-Caller: ui`` (the
 Inspector pages send it), else ``api``.
+
+Model-written SQL (ASSIST-10, SPEC 16): ``/sql/schema``, ``/sql/generate`` and ``/sql/run``
+answer only when ``sql.enabled`` (``ASSIST_FREE_SQL=true``), else 404 with a message that says
+so; ``/health`` reports ``sql.enabled``; ``POST /ask`` takes ``allow_sql``.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
+import psycopg
 from fastapi import APIRouter, Body, Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,16 +44,19 @@ from de_assist.analytics.recipe import RecipeError, RecipeParamsError, UnknownRe
 from de_assist.answer.trace import jsonify
 from de_assist.data.errors import QueryParamsError, UnknownQuery
 from de_assist.db.store import AnalysisFilters, AnalysisStore
+from de_assist.sql.errors import SqlRejected
 from de_assist.types import MartResult, QueryResult, TriggeredBy
 from de_core.inspect.api import MAX_PAGE_SIZE, DbUnavailable, PageNo, PageSize, require_api_key
 from de_core.inspect.api import error as error_response
-from de_core.inspect.errors import BadRequest
+from de_core.inspect.errors import BadRequest, NotFound
 
 log = logging.getLogger(__name__)
 
 PREFIX = "/api/v1/assist"
 CALLER_HEADER = "X-Assist-Caller"
 MAX_QUESTION_CHARS = 2000
+MAX_SQL_CHARS = 20_000
+SQL_OFF = "model-written SQL is off: start the Inspector with ASSIST_FREE_SQL=true (sql.enabled)"
 
 
 class AssistUnavailable(Exception):
@@ -110,6 +118,26 @@ class AskBody(BaseModel):
     allow_recipe_runs: bool | None = Field(
         None, description="May the agent run a recipe; default analytics.allow_recipe_runs."
     )
+    allow_sql: bool | None = Field(
+        None,
+        description="May the plan fall back to model-written SQL; default sql.enabled (true "
+        "while it is off is refused).",
+    )
+
+
+class SqlGenerateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    as_of: datetime | None = Field(None, description="Write the query for this past time.")
+
+
+class SqlRunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sql: str = Field(min_length=1, max_length=MAX_SQL_CHARS)
+    question: str | None = Field(None, max_length=MAX_QUESTION_CHARS)
+    as_of: datetime | None = None
 
 
 class QueryRunBody(BaseModel):
@@ -137,7 +165,7 @@ def as_of_json(result: QueryResult | MartResult) -> dict[str, Any]:
 
 
 def query_result_json(r: QueryResult) -> dict[str, Any]:
-    return {
+    out = {
         "name": r.name,
         "params": jsonify(r.params),
         "columns": list(r.columns),
@@ -148,6 +176,9 @@ def query_result_json(r: QueryResult) -> dict[str, Any]:
         "sql_sha256": r.sql_sha256,
         "missing_sources": list(r.missing_sources),
     }
+    if r.generated_sql is not None:  # model-written SQL only: the named queries keep their shape
+        out["generated_sql"] = r.generated_sql
+    return out
 
 
 def mart_result_json(r: MartResult) -> dict[str, Any]:
@@ -199,6 +230,7 @@ async def health(request: Request) -> dict[str, Any]:
         planner=a.planner_name,
         embedding={"provider": cfg.embedding.provider, "model": cfg.embedding.model},
         config_hash=cfg.config_hash(),
+        sql=_sql_health(a),
     )
     healthy = True
     if a.doc_index is None:
@@ -229,16 +261,32 @@ async def health(request: Request) -> dict[str, Any]:
     return out
 
 
+def _sql_health(a: Any) -> dict[str, Any]:
+    cfg = a.config.sql
+    out: dict[str, Any] = {"enabled": bool(getattr(a, "sql_available", False))}
+    if out["enabled"]:
+        out.update(
+            model=a.sql_writer.model_name,
+            prompt_version=cfg.prompt_version,
+            limit=cfg.limit,
+            allow=list(cfg.allow),
+        )
+    return out
+
+
 @router.post("/ask")
 async def ask(a: Assist, body: AskBody) -> dict[str, Any]:
     """Answer one question; the stored analysis with its sources and trace."""
     if not body.question.strip():
         raise BadRequest("question: the question is empty")
+    if body.allow_sql and not getattr(a, "sql_available", False):
+        raise BadRequest(f"allow_sql: {SQL_OFF}")
     record = await a.ask(
         body.question,
         conversation_id=None if body.conversation_id is None else str(body.conversation_id),
         as_of=body.as_of,
         allow_recipe_runs=body.allow_recipe_runs,
+        allow_sql=body.allow_sql,
     )
     out: dict[str, Any] = record.as_dict()
     return out
@@ -356,6 +404,82 @@ def get_mart(
     return store.mart_page(recipe, recipe_run_id, page=page, page_size=_size(page_size))
 
 
+# --------------------------------------------------------------------------- model-written SQL
+def _sql(request: Request) -> Any:
+    """The assistant, when model-written SQL is on; 404 with the reason when it is off."""
+    a = _assistant(request)
+    if not getattr(a, "sql_available", False):
+        raise NotFound(SQL_OFF)
+    return a
+
+
+SqlAssist = Annotated[Any, Depends(_sql)]
+
+
+def _db_error(exc: psycopg.Error) -> BadRequest:
+    """The database refused the statement (an unknown column, the statement timeout, ...): a
+    caller's mistake, said in the database's words."""
+    if isinstance(exc, psycopg.errors.QueryCanceled):
+        return BadRequest("database: the query took longer than the statement timeout")
+    first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+    return BadRequest(f"database: {type(exc).__name__}: {first}")
+
+
+@router.get("/sql/schema")
+def sql_schema(a: SqlAssist, refresh: bool = False) -> dict[str, Any]:
+    """What model-written SQL may read: tables, columns, descriptions, PII, keys, joins."""
+    out: dict[str, Any] = a.sql_runner.schema(refresh=refresh).as_dict()
+    return out
+
+
+@router.post("/sql/generate")
+async def sql_generate(a: SqlAssist, body: SqlGenerateBody) -> dict[str, Any]:
+    """Ask the SQL model for a query and check it (repairing a rejection); nothing runs."""
+    from de_assist.sql.generate import write_and_run
+
+    if not body.question.strip():
+        raise BadRequest("question: the question is empty")
+    outcome = await write_and_run(
+        " ".join(body.question.split()),
+        writer=a.sql_writer,
+        runner=a.sql_runner,
+        as_of=body.as_of,
+        run=False,
+    )
+    if outcome.failure == "model":
+        raise BadRequest(f"the SQL model failed: {outcome.error}")
+    last = outcome.attempts[-1] if outcome.attempts else None
+    sql = last.sql if last else ""
+    check = await run_in_threadpool(a.sql_runner.check, sql) if sql else None
+    return {
+        "question": outcome.question,
+        "sql": check.sql if check is not None and check.sql else sql,
+        "explanation": last.explanation if last else "",
+        "valid": bool(check and check.ok),
+        "problems": list(check.problems) if check is not None else [outcome.reason],
+        "tables": list(check.tables) if check is not None else [],
+        "attempts": [x.as_dict() for x in outcome.attempts],
+        "model": outcome.model,
+        "prompt_version": outcome.prompt_version,
+    }
+
+
+@router.post("/sql/run")
+def sql_run(a: SqlAssist, body: SqlRunBody) -> dict[str, Any]:
+    """Run SQL (a model's, or edited by hand) through the same checks and read-only path."""
+    try:
+        result = a.sql_runner.run(body.sql, question=body.question, as_of=body.as_of)
+    except SqlRejected:
+        raise
+    except psycopg.OperationalError as exc:
+        if isinstance(exc, psycopg.errors.QueryCanceled):
+            raise _db_error(exc) from exc
+        raise
+    except psycopg.Error as exc:
+        raise _db_error(exc) from exc
+    return query_result_json(result)
+
+
 # --------------------------------------------------------------------------- installing
 def _handlers(app: FastAPI) -> None:
     """Map assist's errors onto the Inspector's envelope (the Inspector's own handlers cover
@@ -372,6 +496,10 @@ def _handlers(app: FastAPI) -> None:
     @app.exception_handler(QueryParamsError)
     def _query_params(_: Request, exc: QueryParamsError) -> JSONResponse:
         return error_response("BAD_REQUEST", str(exc))
+
+    @app.exception_handler(SqlRejected)
+    def _sql_rejected(_: Request, exc: SqlRejected) -> JSONResponse:
+        return error_response("BAD_REQUEST", f"rejected: {exc}")
 
     @app.exception_handler(UnknownRecipe)
     def _unknown_recipe(_: Request, exc: UnknownRecipe) -> JSONResponse:

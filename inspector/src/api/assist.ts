@@ -13,7 +13,8 @@ export const CALLER_HEADER = "X-Assist-Caller";
 export type AnalysisStatus = "answered" | "partial" | "no_answer" | "flagged" | "error";
 export const ANALYSIS_STATUSES: AnalysisStatus[] = ["answered", "partial", "no_answer", "flagged", "error"];
 export type SourceKind = "query" | "mart" | "doc";
-export type StepKind = "query" | "recipe" | "docs";
+/** "sql": model-written, read-only SQL (ASSIST-10), only when no named query or recipe fits. */
+export type StepKind = "query" | "recipe" | "docs" | "sql";
 export type RecipeRunStatus = "running" | "succeeded" | "failed";
 export type TriggeredBy = "ui" | "api" | "cli" | "airflow" | "agent" | string;
 export type Cell = string | number | boolean | null;
@@ -73,7 +74,8 @@ export interface Checks {
   plan_problems: string[];
   skipped_steps: { kind: string; name: string; reason: string }[];
   step_errors: { node: string; step: string | null; error: string }[];
-  evidence: { label: string; kind: SourceKind; reused: boolean | null }[];
+  /** `generated`: the rows of model-written SQL (ASSIST-10; absent in older analyses). */
+  evidence: { label: string; kind: SourceKind; reused: boolean | null; generated?: boolean }[];
   as_of: { data_as_of_min: string | null; data_as_of_max: string | null; business_as_of_max: string | null; run_ids: number[] };
   reason?: string;
 }
@@ -166,6 +168,8 @@ export interface Trace {
     ms: number | null;
   };
   steps: { skipped: JsonObject[]; errors: JsonObject[] };
+  /** Model-written SQL steps (ASSIST-10): every attempt of each, and whether one ran. */
+  sql?: SqlRun[];
   usage_total: Usage;
   config_hash: string;
   [k: string]: unknown;
@@ -235,6 +239,8 @@ export interface AskBody {
   conversation_id?: string;
   as_of?: string;
   allow_recipe_runs?: boolean;
+  /** May the plan fall back to model-written SQL; refused (400) while health.sql.enabled is false. */
+  allow_sql?: boolean;
 }
 
 // ---------------------------------------------------------------- compare
@@ -347,6 +353,75 @@ export interface QueryResult {
   as_of: AsOf;
   sql_sha256: string;
   missing_sources: string[];
+  /** Only for model-written SQL (name "free_sql"): the validated statement that ran. */
+  generated_sql?: string;
+}
+
+// ---------------------------------------------------------------- model-written SQL (ASSIST-10)
+/** The name of a D source / QueryResult whose rows come from SQL a model wrote. */
+export const FREE_SQL = "free_sql";
+
+export interface SqlColumn {
+  name: string;
+  type: string;
+  description: string | null;
+  pii: boolean;
+}
+
+export interface SqlTable {
+  name: string;
+  kind: string;
+  description: string | null;
+  rows_estimate: number | null;
+  primary_key: string[];
+  joins: string[];
+  columns: SqlColumn[];
+}
+
+/** GET /sql/schema: what model-written SQL may read (the context the model sees). */
+export interface SqlSchema {
+  allow: string[];
+  built_at: string;
+  sha256: string;
+  tables: SqlTable[];
+  text: string;
+}
+
+export interface SqlAttempt {
+  sql: string;
+  explanation: string;
+  valid: boolean;
+  problems: string[];
+  error: string | null;
+  rows: number | null;
+}
+
+/** One model-written SQL step in the trace. */
+export interface SqlRun {
+  question: string;
+  sql: string | null;
+  ran: boolean;
+  rows: number | null;
+  failure: "no_sql" | "rejected" | "database" | "model" | null;
+  error: string | null;
+  replayed: boolean;
+  prompt_version: string | null;
+  model: string | null;
+  attempts: SqlAttempt[];
+  usage: Usage;
+}
+
+/** POST /sql/generate: the model's query and the validator's verdict; nothing ran. */
+export interface SqlGenerated {
+  question: string;
+  sql: string;
+  explanation: string;
+  valid: boolean;
+  problems: string[];
+  tables: string[];
+  attempts: SqlAttempt[];
+  model: string | null;
+  prompt_version: string | null;
 }
 
 export interface RecipeInput {
@@ -441,6 +516,8 @@ export interface AssistHealth {
   qdrant?: { status: "ok" | "error" | "off"; location: string; error?: string };
   index?: { collection: string; physical: string | null; exists: boolean; chunks: number; documents: number; last_indexed_at: string | null } | null;
   store?: "ok" | "not migrated" | "error";
+  /** Model-written SQL (ASSIST_FREE_SQL); absent from an older API. */
+  sql?: { enabled: boolean; model?: string; prompt_version?: string; limit?: number; allow?: string[] };
 }
 
 // ---------------------------------------------------------------- transport
@@ -500,7 +577,19 @@ export const assist = {
   recipeRuns: (name: string, p: { page?: number; page_size?: number }) => request<Paged<RecipeRun>>("GET", `/recipes/${enc(name)}/runs`, { params: p }),
   mart: (recipe: string, p: { recipe_run_id?: number | string; page?: number; page_size?: number }) =>
     request<MartPage>("GET", `/marts/${enc(recipe)}`, { params: p }),
+  // model-written SQL: 404 while it is off (health.sql.enabled false)
+  sqlSchema: () => request<SqlSchema>("GET", "/sql/schema"),
+  sqlGenerate: (body: { question: string; as_of?: string }) => request<SqlGenerated>("POST", "/sql/generate", { body }),
+  sqlRun: (body: { sql: string; question?: string; as_of?: string }) => request<QueryResult>("POST", "/sql/run", { body }),
 };
+
+/** A source (or result) whose rows come from model-written SQL, and that SQL. */
+export function generatedSql(s: { name: string; params?: JsonObject | null; generated_sql?: string }): string | null {
+  if (s.name !== FREE_SQL) return null;
+  if (typeof s.generated_sql === "string") return s.generated_sql;
+  const sql = s.params?.sql;
+  return typeof sql === "string" ? sql : null;
+}
 
 // ---------------------------------------------------------------- fixture mode
 const files = import.meta.glob<unknown>("../fixtures/assist/*.json", { import: "default" });
@@ -550,6 +639,7 @@ async function fixture<T>(method: string, path: string, params: Params): Promise
   else if (head === "analyses") out = keyed(await fixtureFile<Record<string, Analysis>>("analysis"), a, "This analysis");
   else if (head === "conversations") out = keyed(await fixtureFile<Record<string, Conversation>>("conversations"), a, "This conversation");
   else if (head === "queries") out = await fixtureFile("queries");
+  else if (head === "sql" && a === "schema") out = await fixtureFile("sql_schema");
   else if (head === "recipes" && !a) out = await fixtureFile("recipes");
   else if (head === "recipes" && b === "runs") out = paged(keyed(await fixtureFile<Record<string, RecipeRun[]>>("recipe_runs"), a, "This recipe"), params);
   else if (head === "marts") {

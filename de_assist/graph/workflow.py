@@ -8,7 +8,9 @@ analyse added):
 * ``condense``: a follow-up becomes a standalone question (skipped without history);
 * ``plan``: the planner picks steps from the query catalog, the recipe catalog and doc searches;
   a re-run replays the stored plan instead;
-* ``gather``: query steps (D) run in threads and doc searches (S) run concurrently;
+* ``gather``: query steps (D) run in threads and doc searches (S) run concurrently; so do
+  model-written SQL steps (D too, ASSIST-10): write, check, run, one repair; a re-run replays
+  the SQL the original ran;
 * ``analyse``: recipe steps (M) run through the recipe runner (``triggered_by="agent"``, reused
   when the fingerprint matches). With recipe runs off, the newest stored result for the same
   params is cited, or the step is skipped with a reason;
@@ -50,10 +52,14 @@ from de_assist.graph.state import AssistState, SkippedStep, StepError
 from de_assist.providers.llms import EvidenceEchoLLM, build_llm
 from de_assist.retrieval.search import build_doc_index, provider_env
 from de_assist.settings import AssistSettings
+from de_assist.sql.errors import SqlUnavailable
+from de_assist.sql.executor import FreeSqlRunner
+from de_assist.sql.generate import SqlOutcome, SqlWriter, build_sql_writer, replay, write_and_run
 from de_assist.types import (
     Answer,
     DocChunk,
     DocSearch,
+    Evidence,
     MartResult,
     Planner,
     PlanStep,
@@ -91,6 +97,13 @@ def qualifies(result: QueryResult) -> bool:
     return bool(result.rows) or not result.missing_sources
 
 
+def _as_of_param(params: Mapping[str, Any], default: datetime | None) -> datetime | None:
+    value = params.get("as_of")
+    if isinstance(value, str) and value:
+        return _utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
+    return default
+
+
 def _no_evidence_answer() -> Answer:
     return Answer(
         status="no_answer",
@@ -113,9 +126,19 @@ class Assistant:
     store: AnalysisStore
     condense_llm: LLM | None = None
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    sql_runner: FreeSqlRunner | None = None
+    """Model-written SQL (ASSIST-10): set only when ``sql.enabled``."""
+    sql_writer: SqlWriter | None = None
 
     def __post_init__(self) -> None:
         self.graph = build_graph(self)
+
+    @property
+    def sql_available(self) -> bool:
+        """Model-written SQL is on and has a runner and a writer."""
+        return bool(
+            self.config.sql.enabled and self.sql_runner is not None and self.sql_writer is not None
+        )
 
     @property
     def planner_name(self) -> str:
@@ -132,17 +155,21 @@ class Assistant:
         conversation_id: str | None = None,
         as_of: datetime | None = None,
         allow_recipe_runs: bool | None = None,
+        allow_sql: bool | None = None,
     ) -> AnalysisRecord:
         """Answer one question and return the stored analysis.
 
         ``conversation_id`` continues a conversation (its earlier messages make a follow-up
         standalone; NotFound if unknown); without it a new conversation starts. ``as_of`` asks
         about a past time: every query and recipe step reads history up to it.
-        ``allow_recipe_runs`` defaults to ``analytics.allow_recipe_runs``.
+        ``allow_recipe_runs`` defaults to ``analytics.allow_recipe_runs``; ``allow_sql`` (may
+        the plan fall back to model-written SQL) to ``sql.enabled``; asking for it while it is
+        off raises :class:`SqlUnavailable`.
         """
         question = " ".join(question.split())
         if not question:
             raise ValueError("the question is empty")
+        sql = self.allow_sql(allow_sql)
         history = (
             await asyncio.to_thread(self.store.history, conversation_id) if conversation_id else []
         )
@@ -153,6 +180,7 @@ class Assistant:
                 "history": history,
                 "as_of": _utc(as_of),
                 "allow_recipe_runs": self._allow(allow_recipe_runs),
+                "allow_sql": sql,
                 "kind": "ask",
                 "rerun_of": None,
                 "fixed_plan": None,
@@ -171,6 +199,7 @@ class Assistant:
                 "history": [],
                 "as_of": old.requested_as_of,
                 "allow_recipe_runs": self._allow(None),
+                "allow_sql": self.sql_available,
                 "kind": "rerun",
                 "rerun_of": old.analysis_id,
                 "fixed_plan": old.plan_steps(),
@@ -184,6 +213,16 @@ class Assistant:
 
     def _allow(self, value: bool | None) -> bool:
         return self.config.analytics.allow_recipe_runs if value is None else value
+
+    def allow_sql(self, value: bool | None) -> bool:
+        """``allow_sql`` of a request: None means on when it is enabled."""
+        if value is None:
+            return self.sql_available
+        if value and not self.sql_available:
+            raise SqlUnavailable(
+                "model-written SQL is off: set ASSIST_FREE_SQL=true (sql.enabled) to allow it"
+            )
+        return value
 
     async def _run(self, state: AssistState) -> AnalysisRecord:
         state["started_at"] = self.clock()
@@ -237,14 +276,19 @@ def build_graph(a: Assistant) -> Any:
         queries, recipes = a.query_runner.catalog(), a.recipe_runner.catalog()
         question = state["standalone_question"]
         turns = window(state.get("history") or [], HISTORY_EXCHANGES)
+        sql = bool(state.get("allow_sql")) and a.sql_available
         if isinstance(a.planner, LLMPlanner | RulePlanner):
             outcome = await a.planner.plan_with_trace(
-                question, queries=queries, recipes=recipes, history=turns
+                question, queries=queries, recipes=recipes, history=turns, allow_sql=sql
             )
         else:  # any other Planner: its steps are checked like the model's
             raw = await a.planner.plan(question, queries=queries, recipes=recipes, history=turns)
             steps, problems = validate_steps(
-                raw, queries=queries, recipes=recipes, max_steps=cfg.planner.max_steps
+                raw,
+                queries=queries,
+                recipes=recipes,
+                max_steps=cfg.planner.max_steps,
+                allow_sql=sql,
             )
             outcome = PlanOutcome(steps, problems, planner=type(a.planner).__name__)
         return {"plan": outcome.steps, "plan_outcome": outcome}
@@ -255,8 +299,26 @@ def build_graph(a: Assistant) -> Any:
         steps = state.get("plan") or []
         q_steps = [s for s in steps if s.kind == "query"]
         d_steps = [s for s in steps if s.kind == "docs"]
+        s_steps = [s for s in steps if s.kind == "sql"]
         skipped: list[SkippedStep] = []
         errors: list[StepError] = []
+
+        async def free_sql(step: PlanStep) -> SqlOutcome:
+            assert a.sql_runner is not None and a.sql_writer is not None
+            at = _as_of_param(step.params, as_of)
+            stored = step.params.get("sql")
+            if isinstance(stored, str) and stored.strip():  # a re-run: the same SQL again
+                return await replay(step.name, stored, runner=a.sql_runner, as_of=at)
+            return await write_and_run(
+                step.name, writer=a.sql_writer, runner=a.sql_runner, as_of=at
+            )
+
+        if s_steps and not (state.get("allow_sql") and a.sql_available):
+            skipped += [
+                SkippedStep(kind="sql", name=s.name, reason="model-written SQL is off")
+                for s in s_steps
+            ]
+            s_steps = []
 
         async def search(step: PlanStep) -> tuple[list[DocChunk], dict[str, Any] | None]:
             assert a.doc_index is not None
@@ -280,16 +342,32 @@ def build_graph(a: Assistant) -> Any:
                 for s in q_steps
             ],
             *[search(s) for s in d_steps],
+            *[free_sql(s) for s in s_steps],
             return_exceptions=True,
         )
         queries: list[QueryResult] = []
+        generated: list[QueryResult] = []
         docs: list[DocChunk] = []
         searches: list[dict[str, Any]] = []
+        sql_runs: list[dict[str, Any]] = []
+        sql_usage = Usage()
+        ran_sql: dict[int, str] = {}
         seen: set[str] = set()
-        for step, res in zip([*q_steps, *d_steps], results, strict=True):
+        for step, res in zip([*q_steps, *d_steps, *s_steps], results, strict=True):
             if isinstance(res, BaseException):
                 where = f"{step.kind}:{step.name}"
                 errors.append(StepError(node="gather", step=where, error=_err(res)))
+            elif isinstance(res, SqlOutcome):
+                sql_runs.append(res.as_dict())
+                sql_usage = sql_usage + res.usage
+                if res.result is not None:
+                    generated.append(res.result)
+                    ran_sql[id(step)] = res.result.generated_sql or ""
+                elif res.failure in ("no_sql", "rejected"):
+                    skipped.append(SkippedStep(kind="sql", name=step.name, reason=res.reason))
+                else:
+                    where = f"sql:{step.name}"
+                    errors.append(StepError(node="gather", step=where, error=res.reason))
             elif isinstance(res, QueryResult):
                 if qualifies(res):
                     queries.append(res)
@@ -304,13 +382,23 @@ def build_graph(a: Assistant) -> Any:
                     if c.chunk_id not in seen:
                         seen.add(c.chunk_id)
                         docs.append(c)
-        return {
-            "queries": queries,
+        out: dict[str, Any] = {
+            "queries": [*queries, *generated],
             "docs": docs,
             "searches": searches,
             "skipped": skipped,
             "errors": errors,
+            "sql_runs": sql_runs,
+            "sql_usage": sql_usage,
         }
+        if ran_sql:  # the plan keeps the SQL that ran, so a re-run replays it
+            out["plan"] = [
+                PlanStep(s.kind, s.name, {**s.params, "sql": ran_sql[id(s)]}, s.reason)
+                if id(s) in ran_sql
+                else s
+                for s in steps
+            ]
+        return out
 
     # ----------------------------------------------------------------- analyse
     async def analyse_node(state: AssistState) -> dict[str, Any]:
@@ -386,6 +474,8 @@ def build_graph(a: Assistant) -> Any:
             usage = usage + condensed.usage
         if outcome is not None:
             usage = usage + outcome.usage
+        if state.get("sql_usage") is not None:
+            usage = usage + state["sql_usage"]
         recorded_at = a.clock()
         searches = state.get("searches") or []
         trace = build_trace(
@@ -409,6 +499,8 @@ def build_graph(a: Assistant) -> Any:
             "skipped": list(state.get("skipped") or []),
             "errors": list(state.get("errors") or []),
         }
+        if state.get("sql_runs"):
+            trace["sql"] = list(state.get("sql_runs") or [])
         trace["usage_total"] = usage.as_dict()
         trace["config_hash"] = cfg.config_hash()
         node_errors = [e for e in state.get("errors") or [] if e["step"] is None]
@@ -509,16 +601,22 @@ def collect_checks(state: AssistState, answer: Answer) -> dict[str, Any]:
         plan_problems=list(outcome.problems) if outcome else [],
         skipped_steps=list(state.get("skipped") or []),
         step_errors=list(state.get("errors") or []),
-        evidence=[
-            {
-                "label": ev.label,
-                "kind": ev.kind,
-                "reused": ev.mart.reused if ev.mart is not None else None,
-            }
-            for ev in evidence
-        ],
+        evidence=[_evidence_check(ev) for ev in evidence],
         as_of=as_of_summary(evidence),
     )
+    return out
+
+
+def _evidence_check(ev: Evidence) -> dict[str, Any]:
+    """One evidence entry of the checks; ``generated: true`` only on model-written SQL rows
+    (ASSIST-10), so the other entries keep their shape."""
+    out: dict[str, Any] = {
+        "label": ev.label,
+        "kind": ev.kind,
+        "reused": ev.mart.reused if ev.mart is not None else None,
+    }
+    if ev.query is not None and ev.query.generated_sql is not None:
+        out["generated"] = True
     return out
 
 
@@ -534,6 +632,9 @@ def build_assistant(
     planner_llm: LLM | None = None,
     store: AnalysisStore | None = None,
     clock: Callable[[], datetime] | None = None,
+    sql_runner: FreeSqlRunner | None = None,
+    sql_writer: SqlWriter | None = None,
+    sql_hook: Callable[[str], bool] | None = None,
 ) -> Assistant:
     """An :class:`Assistant` for the config's profile; anything given replaces what the config
     would build (tests pass fakes, the API passes runners over its connection pools).
@@ -542,6 +643,11 @@ def build_assistant(
     ``ASSIST_DSN``; the document index and the models come from the config. The planner is the
     rule planner when the planner model is the offline fake (it answers, it cannot plan), else
     the LLM planner with the rules as its fallback (``planner.fallback_to_rules``).
+
+    Model-written SQL (``sql.enabled``): the runner reads through the query runner's connection
+    (it must be a ``CatalogQueryRunner``, else pass ``sql_runner``); the writer is ``sql.llm``
+    or the planner model, the scripted fake offline. ``sql_hook`` is the rule planner's test
+    hook (it never plans SQL otherwise).
     """
     env = provider_env(settings)
     qr: QueryRunner = query_runner or CatalogQueryRunner.from_env()
@@ -557,7 +663,14 @@ def build_assistant(
     if doc_index is None:
         doc_index = build_doc_index(config, settings)
     answer_llm = llm or build_llm(config.llm, env=env)
-    rules = RulePlanner(max_steps=config.planner.max_steps)
+    rules = RulePlanner(max_steps=config.planner.max_steps, sql_hook=sql_hook)
+    if config.sql.enabled:
+        if sql_runner is None and isinstance(qr, CatalogQueryRunner):
+            sql_runner = FreeSqlRunner(qr, config.sql)
+        if sql_writer is None:
+            sql_writer = build_sql_writer(config, env=env, clock=clock)
+    else:
+        sql_runner = sql_writer = None
     planner: Planner
     if planner_llm is not None:
         plan_model: LLM | None = planner_llm
@@ -592,11 +705,14 @@ def build_assistant(
         # the offline fake answers from evidence; it cannot rewrite a follow-up
         condense_llm=None if isinstance(answer_llm, EvidenceEchoLLM) else answer_llm,
         clock=clock or (lambda: datetime.now(UTC)),
+        sql_runner=sql_runner,
+        sql_writer=sql_writer,
     )
 
 
 __all__ = [
     "Assistant",
+    "SqlUnavailable",
     "build_assistant",
     "build_graph",
     "collect_checks",

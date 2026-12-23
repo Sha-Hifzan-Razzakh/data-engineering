@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal, TypedDict
 # to find each key's reducer.
 from de_assist.answer.conversation import Condensed
 from de_assist.answer.engine import AnswerTrace
+from de_assist.answer.usage import Usage
 from de_assist.db.store import AnalysisRecord
 from de_assist.graph.planner import PlanOutcome
 from de_assist.types import Answer, DocChunk, Evidence, MartResult, PlanStep, QueryResult, Turn
@@ -56,6 +57,8 @@ class AssistState(TypedDict, total=False):
     as_of: datetime | None
     """The time the question is about; passed to every query and recipe step as ``as_of``."""
     allow_recipe_runs: bool
+    allow_sql: bool
+    """May the plan use model-written SQL (ASSIST-10; only when ``sql.enabled``)."""
     kind: Kind
     rerun_of: str | None
     fixed_plan: list[PlanStep] | None
@@ -82,6 +85,9 @@ class AssistState(TypedDict, total=False):
     created_recipe_runs: list[int]
     """Recipe runs this analysis computed (not reused): they get ``recipe_run.analysis_id``."""
     skipped: list[SkippedStep]
+    sql_runs: list[dict[str, Any]]
+    """Every model-written SQL step: its attempts (SQL, problems, errors), for the trace."""
+    sql_usage: Usage
     evidence: list[Evidence]
 
     # --- answer, check

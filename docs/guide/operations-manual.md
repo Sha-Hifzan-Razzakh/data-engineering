@@ -892,3 +892,49 @@ What moves the cost, in `configs/assist.yaml`:
 Questions with no qualifying evidence make no model call. Recipe runs and `queries run` never
 call a model, and a reindex embeds only changed files. Set a spending limit on the OpenRouter key
 as the hard stop; the offline profile costs nothing.
+Model-written SQL (19.6), when on, adds one SQL-writing call per SQL step (two with the repair),
+its prompt the schema context (about 5,000 tokens on the demo database); `sql.llm` can point it
+at a cheaper model.
+
+### 19.6 Model-written SQL
+
+Off unless `ASSIST_FREE_SQL=true` ([user guide 16](assist-user-guide.md#16-model-written-sql)).
+When on, a model's query runs through the same read connection as the named queries
+(`INSPECT_DSN`), so what that role may read bounds what any such query can read, whatever the
+validator lets through. Before turning it on:
+
+- **The read role must not see `src`, `bronze` or `silver`**, nor `quarantine`, `assist` or `gov`
+  unless you mean it to: those hold raw, unmasked rows. Give the Inspector's read role `SELECT`
+  only on what `sql.allow` lists (by default `gold`, `analytics` and the ctl tables below), plus
+  `ctl.column_map` and `ctl.pipeline_entity`, which the masking reads:
+
+  ```sql
+  CREATE ROLE inspect_reader LOGIN PASSWORD 'change-me';
+  GRANT CONNECT ON DATABASE e1bank TO inspect_reader;
+  GRANT USAGE ON SCHEMA ctl, gold, analytics TO inspect_reader;
+  GRANT SELECT ON ALL TABLES IN SCHEMA gold, analytics TO inspect_reader;
+  GRANT SELECT ON ctl.pipeline, ctl.pipeline_entity, ctl.column_map, ctl.run, ctl.step_log,
+      ctl.watermark, ctl.reconciliation, ctl.observation TO inspect_reader;
+  ALTER DEFAULT PRIVILEGES FOR ROLE e1bank IN SCHEMA gold, analytics
+      GRANT SELECT ON TABLES TO inspect_reader;
+  -- and nothing on src, bronze, silver, quarantine, assist, gov, stage
+  ```
+
+  (`GRANT SELECT ON ctl.match_metrics` too once P5 creates it.) The Inspector's own pages read
+  bronze, silver and quarantine rows (masked); if you need those pages, run model-written SQL
+  against an Inspector whose `INSPECT_DSN` is this narrower role, or leave the feature off.
+- A table the role cannot `SELECT` is left out of the schema the model sees, so the validator
+  refuses it ("does not exist or is not readable") before the database would.
+- Every statement runs `READ ONLY` with the statement timeout (10 s) and at most `sql.limit`
+  (500, at most 5000) rows. The statements are logged by Postgres like any other read (set
+  `log_min_duration_statement` to see slow ones); the SQL of each answer is also stored in
+  `assist.analysis_source.params.sql` and its attempts in the analysis trace:
+
+  ```sql
+  SELECT a.analysed_at, a.question, s.params->>'sql' AS sql
+  FROM assist.analysis_source s JOIN assist.analysis a USING (analysis_id)
+  WHERE s.name = 'free_sql' ORDER BY a.analysed_at DESC LIMIT 20;
+  ```
+- After a migration adds or drops tables, the schema context refreshes within
+  `sql.schema_ttl_s` (600 s) or on a restart.
+- Run `de-assist sql eval` after changing the SQL model or the `sql.v1` prompt (user guide 16.5).

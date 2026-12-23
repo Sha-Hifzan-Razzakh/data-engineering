@@ -116,7 +116,7 @@ def test_validate_steps_drops_invalid_steps_with_reasons() -> None:
         PlanStep("docs", "   "),
         PlanStep("docs", "backfill runbook", {"top_k": 3, "source_kinds": ["runbook"]}),
         PlanStep("query", "run_list", {"days": 3}),
-        PlanStep("sql", "select 1"),  # type: ignore[arg-type]
+        PlanStep("sql", "select 1"),  # model-written SQL, off unless allow_sql
     ]
     kept, problems = validate_steps(steps, queries=Q, recipes=R, max_steps=6)
     assert _names(kept) == [
@@ -139,7 +139,7 @@ def test_validate_steps_drops_invalid_steps_with_reasons() -> None:
         "unknown params ['rank']",
         "step 11 (docs '   '): empty search text",
         "step 13 (query 'run_list'): duplicate of an earlier step",
-        "step 14 (sql 'select 1'): unknown kind 'sql'",
+        "step 14 (sql 'select 1'): model-written SQL is off",
     ):
         assert expected in joined
 

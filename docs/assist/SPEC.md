@@ -1,6 +1,6 @@
 # Assist: ask the pipelines, with timestamped answers
 
-Status: build spec for the `epic/assist` PRs (ASSIST-01 … ASSIST-09). Every PR in the epic codes
+Status: build spec for the `epic/assist` PRs (ASSIST-01 … ASSIST-10). Every PR in the epic codes
 against this file and `de_assist/types.py`. Where this file and the code disagree, fix one of them
 in the same PR; never leave them apart.
 
@@ -21,6 +21,7 @@ in the same PR; never leave them apart.
 13. Tests and CI
 14. PR plan and file ownership
 15. What came from policy-intel
+16. Model-written SQL (ASSIST-10)
 
 ---
 
@@ -32,7 +33,7 @@ quarter?"). The assistant answers from three kinds of evidence and stamps every 
 
 | Label | Kind | What it is | Where it comes from |
 |---|---|---|---|
-| `D1…` | query | raw rows: the unprocessed numbers | a **named, read-only SQL query** over `ctl.*`, `gold.*`, quarantine |
+| `D1…` | query | raw rows: the unprocessed numbers | a **named, read-only SQL query** over `ctl.*`, `gold.*`, quarantine (or, only when switched on, read-only SQL a model wrote, marked as such: §16) |
 | `M1…` | mart | processed, analysed rows | an **analytics recipe** (Python) whose output is kept in an `analytics.*` mart |
 | `S1…` | doc | passages from guides, runbooks, specs, contracts, DAG configs | hybrid search (dense + BM25) over the repo's docs in Qdrant |
 
@@ -67,7 +68,7 @@ Rules that never bend:
 |---|---|---|
 | D1 | Qdrant for documents, Postgres for everything else | Reuses policy-intel's tested store (named dense + sparse vectors, BM25 with IDF in Qdrant, version switching); the warehouse stays the single source for numbers |
 | D2 | LLM through OpenRouter (OpenAI-compatible), embeddings through OpenAI `text-embedding-3-small` | Same providers and budget as policy-intel; both behind LlamaIndex so the config picks them |
-| D3 | A fixed catalog of named queries, no free text-to-SQL | Safe (read-only, reviewed SQL), testable, and the planner picks by name + params; free SQL can be added later behind a flag |
+| D3 | A fixed catalog of named queries first; model-written SQL only as a flagged fallback (§16) | Safe (read-only, reviewed SQL), testable, and the planner picks by name + params; ASSIST-10 adds text-to-SQL behind `ASSIST_FREE_SQL` (off by default) with the same guards and a mark on its rows |
 | D4 | LlamaIndex for retrieval and generation, LangGraph for the workflow | Matches policy-intel (`rag_core`, `rag_chat`), so the code ports with small changes |
 | D5 | Recipes are pure Python functions over query results | Deterministic, unit-testable without a database; the runner does all I/O |
 | D6 | Mart rows are append-only per recipe run | History by `analysed_at` comes free; "latest" is a query, not an overwrite |
@@ -94,6 +95,8 @@ de_assist/
   answer/                engine.py, prompts.py, citations.py, figures.py, conversation.py,
                          trace.py (ASSIST-05)
   graph/                 state.py, planner.py, workflow.py (ASSIST-06)
+  sql/                   schema.py, validate.py, executor.py, generate.py, golden.py:
+                         model-written SQL (ASSIST-10, §16)
   db/                    store.py (analysis store over the assist schema) (ASSIST-06)
   api.py                 FastAPI router mounted by the Inspector (ASSIST-06)
   cli.py                 de-assist (ASSIST-01 stub, filled in ASSIST-08)
@@ -106,11 +109,13 @@ inspector/src/pages/assist/*                  Ask, Analyses, Analysis, Analytics
 `de_assist/types.py` (ASSIST-01) defines, and nothing else redefines:
 
 * `AsOf(analysed_at, data_as_of, business_as_of, run_ids)`
-* `QuerySpec`, `QueryResult`: a named query and one execution of it
+* `QuerySpec`, `QueryResult`: a named query and one execution of it (`QueryResult.generated_sql`,
+  optional, since ASSIST-10: set only on rows of model-written SQL)
 * `RecipeSpec`, `MartResult`: a recipe and one (possibly reused) run of it
 * `DocChunk`: one retrieved passage
 * `Evidence(label, kind, query | mart | doc)`, with `as_of()`
-* `PlanStep(kind, name, params, reason)`: one step the planner chose
+* `PlanStep(kind, name, params, reason)`: one step the planner chose (`kind` `sql` since
+  ASSIST-10)
 * `Claim`, `Answer`, `AnswerStatus`: what the answer engine returns
 * `Turn`: one earlier message of a conversation
 * Protocols: `QueryRunner`, `RecipeRunner`, `DocSearch`, `Planner`, `Answerer`
@@ -483,17 +488,17 @@ condense ─► plan ─► gather ─► analyse ─► answer ─► check ─
 | `check` | gathers every check in one block: the engine's citations and figures, the planner and the steps it dropped, skipped steps, step errors, each evidence item (`reused` for M), the evidence time stamps |
 | `save` | writes `assist.analysis` + `assist.analysis_source` (+ conversation messages) in one transaction |
 
-Steps: `{"kind": "query"|"recipe"|"docs", "name", "params", "reason"}`. A docs step's name is the
+Steps: `{"kind": "query"|"recipe"|"docs"|"sql", "name", "params", "reason"}` (`sql`: §16.6). A docs step's name is the
 search text; its only params are `top_k` (1–20, default `retrieval.top_k`) and `source_kinds`.
 The plan stores params as planned; the requested `as_of` is added to every query and recipe step
 at run time (a step's own `as_of` wins). A failing step is recorded in `errors` (node, step,
 error) and the workflow goes on; a failing node falls back (empty plan, no evidence, an `error`
 answer) and is recorded too; only a failing save raises.
 
-State (`graph/state.py`): question, conversation_id, history, as_of, allow_recipe_runs, kind
-(`ask` | `rerun`), rerun_of, fixed_plan, plan, plan_outcome, queries, docs, searches, marts,
-created_recipe_runs, skipped, evidence, answer, generation, checks, timings (ms per node,
-merged), errors (appended), analysis_id, record. The graph is compiled once per `Assistant` and
+State (`graph/state.py`): question, conversation_id, history, as_of, allow_recipe_runs,
+allow_sql (ASSIST-10), kind (`ask` | `rerun`), rerun_of, fixed_plan, plan, plan_outcome,
+queries, docs, searches, marts, created_recipe_runs, skipped, sql_runs and sql_usage
+(ASSIST-10), evidence, answer, generation, checks, timings (ms per node, merged), errors (appended), analysis_id, record. The graph is compiled once per `Assistant` and
 runs without a checkpointer: conversations are persisted by the store, and an in-memory
 checkpointer would keep every state for the life of the process.
 
@@ -572,7 +577,7 @@ recipe, recipe run), `RECIPE_FAILED` 500, `DB_UNAVAILABLE` / `UNAVAILABLE` 503.
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/health` | | Qdrant, index (collection, chunks, last indexed), LLM configured, planner, store reachable |
-| POST | `/ask` | `{question, conversation_id?, as_of?, allow_recipe_runs?}` | analysis (§9 shape, sources inline, trace) |
+| POST | `/ask` | `{question, conversation_id?, as_of?, allow_recipe_runs?, allow_sql?}` | analysis (§9 shape, sources inline, trace) |
 | GET | `/analyses` | `q, status, pipeline_id, run_id, from, to, page, page_size` | paged list (id, question, status, analysed_at, data_as_of range, source count) |
 | GET | `/analyses/{id}` | | analysis with sources, trace, re-runs |
 | POST | `/analyses/{id}/rerun` | | new analysis |
@@ -584,6 +589,9 @@ recipe, recipe run), `RECIPE_FAILED` 500, `DB_UNAVAILABLE` / `UNAVAILABLE` 503.
 | POST | `/recipes/{name}/run` | `{params, reuse?: true}` (optional) | `MartResult` (`triggered_by="ui"` with header `X-Assist-Caller: ui`, else `"api"`) |
 | GET | `/recipes/{name}/runs` | `page, page_size` | recipe runs, newest first |
 | GET | `/marts/{recipe}` | `recipe_run_id` (default: latest), `page, page_size` | mart rows of one run, with the run |
+| GET | `/sql/schema` | `refresh` | the schema context of model-written SQL (§16.7; 404 while it is off) |
+| POST | `/sql/generate` | `{question, as_of?}` | the model's SQL, checked, not run (§16.7) |
+| POST | `/sql/run` | `{sql, question?, as_of?}` | `QueryResult` of checked SQL (§16.7) |
 
 A recipe run object (in `/recipes` `latest_run`, `/recipes/{name}/runs`, `/marts/{recipe}` `run`)
 has the `assist.recipe_run` columns of §9: `recipe_run_id, recipe, version, params, params_hash,
@@ -635,7 +643,8 @@ mode on disk, so offline commands share one index):
 | `analyses list [--since] [--until] [--status] [--run-id] [--pipeline] [--search]` / `analyses show ID` | stored analyses |
 | `recipes prune [--older-than-days 90] [--execute] [--json]` | prune old uncited, superseded recipe runs (§5.3); dry run by default |
 | `db grant-writer --role NAME [--password-env VAR] [--execute] [--dsn] [--owner]` | print, or apply as the owner, the writer role's grants (`de_assist/db/grants.py`) |
-| `health [--json]` | config, keys, Qdrant and the index, the read database, the store |
+| `health [--json]` | config, keys, Qdrant and the index, the read database, the store, `sql` |
+| `sql schema` / `sql ask "q" [--as-of] [--run/--no-run]` / `sql run "SELECT …"` / `sql eval [--golden] [--canned]` | model-written SQL (§16.7, §16.8); usage error 64 while it is off |
 
 `--param` values are JSON when they parse, else text. `--as-of` takes a timestamp (UTC when it has
 no zone) or a date, meaning the end of that UTC day. Exit statuses follow the repo
@@ -658,7 +667,7 @@ the assist variables and the `EXTRAS=api,assist` build arg for the `inspector` s
 
 Environment (`.env.example`): `ASSIST_ENABLED`, `ASSIST_DSN`, `ASSIST_CONFIG`, `QDRANT_URL`,
 `QDRANT_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ASSIST_PROFILE` (`default` |
-`offline`), `ASSIST_TOKENIZER` (`words`: never load tiktoken; otherwise one process-wide load
+`offline`), `ASSIST_FREE_SQL` (model-written SQL, §16; unset: `sql.enabled`, false), `ASSIST_TOKENIZER` (`words`: never load tiktoken; otherwise one process-wide load
 attempt, remembered on failure), `ASSIST_WRITER_PASSWORD` (the writer role's password) and, in
 the Airflow compose, `AIRFLOW_ASSIST_DSN`.
 
@@ -705,6 +714,7 @@ ASSIST-01 so parallel PRs never edit the same lines.
 | ASSIST-07 Inspector pages | 3 | `inspector/src/pages/assist/`, nav entries, Run report panel, `inspector/src/api/assist.ts` |
 | ASSIST-08 Running it | 3 | `cli.py` (full), `docker-compose.assist.yml`, the DAG yaml, Makefile targets, CI `assist` job, `docs/guide/assist-user-guide.md`, operations manual section |
 | ASSIST-09 Fixes | 4 | known issues A4, A5, A6, A8, A10: migration 0007, `analytics/marts.py` pruning, `db/grants.py`, the tokenizer loader, `de_core/cli_support.py`, the Airflow compose init step, `VITE_REPO_URL`, client tests, captured fixtures |
+| ASSIST-10 Model-written SQL | 5 | `de_assist/sql/`, the `sql` config section, the `sql` step kind in `types.py` / `planner.py` / `workflow.py` / `state.py`, prompts `answer.v2` / `plan.v2` / `sql.v1`, the `/sql/*` routes and `allow_sql`, `de-assist sql`, the Inspector's badge, toggle and Write SQL tab, `tests/assist/sql/` (§16) |
 
 ## 15. What came from policy-intel
 
@@ -722,3 +732,136 @@ ASSIST-01 so parallel PRs never edit the same lines.
 Not brought: PDF/OCR/vision extraction, web crawl, authority/conflicts/departments/journeys,
 fact sheets, approvals, ratings, refinements, `rag_agents`, `rag_lab`, the Streamlit console,
 identity/rate-limit middleware, the hash-chained audit log.
+
+## 16. Model-written SQL (ASSIST-10)
+
+When no named query or recipe fits a question, Assist may write its own read-only SQL. It is a
+fallback, **off by default** (`sql.enabled: false`; `ASSIST_FREE_SQL=true` turns it on,
+`ASSIST_FREE_SQL=false` off, whatever the file says). Every rule of §1 still holds: reads are
+read-only with the statement timeout, PII is masked, every item is time-stamped and every figure
+is checked. Its rows are D evidence, marked as model-written, because a model, not a reviewer,
+wrote the query.
+
+### 16.1 Config (`sql` in `configs/assist.yaml`, `SqlConfig`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | false | `ASSIST_FREE_SQL` overrides it when set |
+| `allow` | `gold.*`, `analytics.*`, `ctl.pipeline`, `ctl.pipeline_entity`, `ctl.run`, `ctl.step_log`, `ctl.watermark`, `ctl.reconciliation`, `ctl.observation`, `ctl.match_metrics` | `schema.table` or `schema.*`; never `src`, `bronze`, `silver`, `quarantine`, `assist`, `gov` unless listed; system catalogs never (refused by the config and the validator) |
+| `limit` | 500 (1..5000) | rows a query returns |
+| `prompt_version` | `sql.v1` | |
+| `max_attempts` | 2 | the first try and one repair after a rejection or a database error |
+| `deny_functions` | `pg_sleep*`, `pg_read_*`, `pg_ls_*`, `pg_stat_file`, `pg_file_*`, `lo_*`, `dblink*`, `set_config`, `current_setting`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_rotate_logfile`, `pg_advisory*`, `pg_try_advisory*`, `txid_*`, `pg_current_xact_id*`, `pg_export_snapshot`, `pg_notify`, `nextval`, `setval`, `currval`, `lastval`, `query_to_*`, `cursor_to_*`, `table_to_*`, `schema_to_*`, `database_to_*`, `pg_*` | glob patterns; `validate.ALWAYS_DENIED` is denied whatever the list says |
+| `schema_ttl_s` | 600 | the schema context's cache |
+| `llm` | unset | the SQL model; unset: the planner model (`AssistConfig.sql_model`) |
+
+The section is in `config_hash`, so turning it on changes the hash stamped on analyses.
+
+### 16.2 Schema context (`sql/schema.py`)
+
+`schema_context(conn, cfg)` (inside `read_only`) lists every allowed relation that exists, is
+not a partition and the read role may `SELECT` (`has_table_privilege`): columns and types,
+descriptions (`e1.catalog.columns` first, then the recipe registry for marts, `CTL_DESCRIPTIONS`,
+`ctl.column_map` for silver, Postgres comments), PII flags (`ctl.column_map.is_pii` per layer as
+`de_core.inspect.pii`, plus `e1.catalog` classification `pii`), the primary key, join hints
+(foreign keys; `_run_id` / `run_id` → `ctl.run`, `pipeline_id` → `ctl.pipeline`, `*_sk` → the
+table keyed by it) and `pg_class.reltuples`. `text()` is the compact, deterministic form the
+prompt carries (standard mart columns once). Cached per process by (allow + deny lists,
+database) for `schema_ttl_s`. `FreeSqlRunner.schema()`, `GET /sql/schema`, `de-assist sql schema`.
+
+### 16.3 Validation (`sql/validate.py`, sqlglot, postgres dialect)
+
+`check_sql(text, allow, deny_functions, tables) -> Validation(ok, sql, tables, problems)`;
+`validate_sql` raises `SqlRejected(problems)` (a `DataQueryError`). Rules, each with its own
+reason: exactly one statement; a `SELECT` / `WITH` / set operation; no DML, DDL, `COPY`, `SET`,
+transaction or command node anywhere (CTEs included); no `INTO`; no `FOR UPDATE` / `SHARE`; no
+denied or schema-qualified function; every table schema-qualified (or a CTE name), not three-part,
+not a system catalog, in `allow` and (when `tables` is given) existing. The normalised SQL is the
+checked tree rendered back (comments dropped) and checked again; it is what runs, wrapped as
+`SELECT * FROM (<sql>) AS q LIMIT <limit + 1>` (`wrap_limit`).
+
+### 16.4 Execution (`sql/executor.py`)
+
+`run_sql(conn, sql, config=, question=, as_of=, show_pii=, timeout=)` and `FreeSqlRunner(
+CatalogQueryRunner, SqlConfig)` (`schema()`, `check(sql)`, `run(sql, question=, as_of=)`): the
+query runner's connection (pool or DSN), `de_core.inspect.db.read_only` with its statement
+timeout, `to_json_value`. Result: a `QueryResult` with `name="free_sql"`, `params` =
+`{question?, as_of?, sql, tables, limit, masked}`, `sql_sha256` of the normalised SQL,
+`generated_sql` = the normalised SQL, and `AsOf(analysed_at = transaction start, data_as_of =
+the oldest last-written time over the tables read: max(_updated_at) for gold, max(analysed_at)
+for analytics, max(ended_at) of the ctl.run rows in scope (the output's run ids, else all) for
+ctl tables, each up to as_of; run_ids = distinct values of an output column run_id / _run_id,
+newest 200; business_as_of = the latest month_start or quarter in the rows, else none)`.
+
+PII: an output column is masked when its sqlglot lineage (qualified against the schema context,
+through CTEs and subqueries) reaches a PII column of a referenced table, except through
+`count(...)`. When it cannot be traced (qualify or lineage fails, the output count differs, two
+outputs share a name) an output column is masked when its name equals a PII name of a referenced
+table. PII keys inside JSON values are masked as for the named queries. `INSPECT_SHOW_PII`
+masks nothing. Known limits: known issue A12.
+
+### 16.5 Writing (`sql/generate.py`, prompt `sql.v1`)
+
+`SqlWriter(llm, config=)` renders `build_sql_prompt(question, schema=, now=, as_of=, limit=,
+previous=)`: the schema context, the question, the current time, the as-of time with its rule
+(ctl runs `started_at <=`, gold `_updated_at <=`, analytics `analysed_at <=`), and the rules
+(allowed tables, schema-qualified names, explicit columns, arithmetic in SQL, few rows, PII only
+when needed, gold/analytics before ctl for business questions). Reply `{"sql", "explanation"}`;
+an empty `sql` means "cannot answer". `write_and_run(question, writer=, runner=, as_of=,
+max_attempts=, run=True) -> SqlOutcome` loops write → check → run, feeding a rejection or the
+database's error back as `<previous_attempt>` (one repair by default); a failing model call is
+not repaired. `replay(question, sql, runner=)` runs stored SQL again (re-runs). Offline:
+`ScriptedSqlLLM(script)` (question words → SQL, a list per attempt); the offline profile uses it
+over `OFFLINE_SCRIPT`.
+
+### 16.6 Workflow
+
+* `StepKind` gains `sql`: `name` is the question the SQL must answer, params only `sql` (set by
+  the workflow to the SQL that ran, so a re-run replays it) and `as_of`.
+* `validate_steps(..., allow_sql=False)` drops an `sql` step unless allowed, keeps at most one,
+  and drops it when the plan also has a query or recipe step (it is the fallback only).
+* `LLMPlanner` uses `plan.v2` (the `sql` kind as a last resort) when SQL is allowed, `plan.v1`
+  otherwise. `RulePlanner` never plans it, except through its test hook `sql_hook`.
+* `gather` runs `sql` steps with the others: `write_and_run` (or `replay` for a stored SQL);
+  the result is a D item after the named queries; `no_sql` / rejected → `skipped_steps`,
+  database / model failures → `step_errors`; never a crash. Each outcome (attempts, SQL,
+  problems, errors, usage) goes to `trace.sql`; its tokens count in the analysis' usage.
+* `Assistant.ask(..., allow_sql=None)`: default `sql.enabled`; `True` while off raises
+  `SqlUnavailable`. Re-runs allow it when it is on, else the step is skipped.
+* The evidence block of a model-written item is `<evidence label="D2" kind="query"
+  name="free_sql" generated="true">` with a first line `sql: <the SQL on one line>` (params
+  without `sql`). `AnswerEngine` then uses `answer.v2` (answer.v1 plus: such rows are less
+  certain; say so when citing them); answers without one stay on `answer.v1`. The figure check
+  reads its rows like any D item's; numbers in the SQL text are never cells.
+* `checks.evidence[]` entries of such items carry `generated: true` (others unchanged).
+
+### 16.7 API, CLI, pages
+
+* `GET /health` adds `sql: {enabled, model?, prompt_version?, limit?, allow?}`.
+* `POST /ask` takes `allow_sql` (400 when true while off).
+* `GET /sql/schema` → `SchemaContext.as_dict()`; `POST /sql/generate {question, as_of?}` →
+  `{question, sql, explanation, valid, problems, tables, attempts, model, prompt_version}`
+  (written and checked, a rejection repaired, nothing run); `POST /sql/run {sql, question?,
+  as_of?}` → `QueryResult` JSON plus `generated_sql` (a rejection or a database error is 400
+  `BAD_REQUEST`, `rejected: ...` / `database: ...`). All three answer 404 `NOT_FOUND` with
+  "model-written SQL is off ..." while it is off.
+* `de-assist ask --sql/--no-sql`; `de-assist sql schema [--refresh]`, `sql ask "q" [--as-of]
+  [--run/--no-run] [--json]` (exit 0 when it ran or the model said it cannot answer, 4 when
+  rejected or failed), `sql run "SELECT …" [--as-of] [--json]` (64 when rejected or refused by
+  the database), `sql eval [--golden PATH] [--canned] [--only ID] [--min-accuracy PCT]
+  [--json]`. Every `sql` command is a usage error (64) while it is off.
+* Inspector: D cards of `free_sql` show a **Model-written SQL** badge, the question, the check
+  note (tables, limit, masked columns) and the SQL in a collapsible block with Copy; the plan
+  table and the trace show the `sql` step and every attempt. Ask shows an "Allow model-written
+  SQL" toggle when health says it is on; Raw numbers gets a **Write SQL** tab (`?tab=sql`):
+  question → Generate → editable SQL → Run → rows and their as-of.
+
+### 16.8 Accuracy check
+
+`tests/assist/sql/golden.yaml`: questions over the Inspector demo database (ctl and gold only,
+which every demo build fills the same way), each with the expected rows and a canned query.
+`sql/golden.py`: `load_golden`, `compare_rows` (multiset unless `ordered`, columns matched by
+value in any order with extra columns allowed unless `exact_columns`, numbers rounded to
+`decimals`, default 2), `run_eval(golden, writer=, runner=, canned=, only=) -> EvalReport`
+(accuracy, mean attempts, failures, tokens, cost). CI runs the canned queries offline
+(validator + executor + comparison); `de-assist sql eval` runs the real model with keys.

@@ -11,7 +11,7 @@ register(new URL("./vite-hooks.mjs", import.meta.url));
 globalThis.__VITE_ENV__ = {}; // not fixture mode: every call goes to fetch
 
 const { ApiError } = await import("../src/api.ts");
-const { ASSIST_API, CALLER_HEADER, assist, isNotMounted, isUnavailable, request } = await import("../src/api/assist.ts");
+const { ASSIST_API, CALLER_HEADER, FREE_SQL, assist, generatedSql, isNotMounted, isUnavailable, request } = await import("../src/api/assist.ts");
 
 /** Every fetch call, and the response the next one gets. */
 let calls = [];
@@ -105,6 +105,34 @@ test("ask, rerun and query runs POST JSON", async () => {
   c = last();
   assert.equal(c.url, "/api/v1/assist/queries/run_list/run");
   assert.deepEqual(JSON.parse(c.body), { params: { days: 14, pipeline_id: "e1_p1_core_banking" } });
+});
+
+test("model-written SQL: schema GET, generate and run POST JSON, allow_sql on ask", async () => {
+  await assist.sqlSchema();
+  assert.equal(last().url, "/api/v1/assist/sql/schema");
+  assert.equal(last().method, "GET");
+
+  await assist.sqlGenerate({ question: "How many entities per load type?", as_of: "2026-12-18T00:00:00+04:00" });
+  let c = last();
+  assert.equal(c.url, "/api/v1/assist/sql/generate");
+  assert.equal(c.method, "POST");
+  assert.deepEqual(JSON.parse(c.body), { question: "How many entities per load type?", as_of: "2026-12-18T00:00:00+04:00" });
+
+  await assist.sqlRun({ sql: "SELECT 1 FROM ctl.run", question: "q" });
+  c = last();
+  assert.equal(c.url, "/api/v1/assist/sql/run");
+  assert.deepEqual(JSON.parse(c.body), { sql: "SELECT 1 FROM ctl.run", question: "q" });
+
+  await assist.ask({ question: "q", allow_sql: true });
+  assert.deepEqual(JSON.parse(last().body), { question: "q", allow_sql: true });
+});
+
+test("generatedSql: only free_sql sources and results carry model-written SQL", () => {
+  assert.equal(FREE_SQL, "free_sql");
+  assert.equal(generatedSql({ name: "free_sql", params: { sql: "SELECT 1" } }), "SELECT 1");
+  assert.equal(generatedSql({ name: "free_sql", params: {}, generated_sql: "SELECT 2" }), "SELECT 2");
+  assert.equal(generatedSql({ name: "run_list", params: { sql: "SELECT 1" } }), null, "a named query is not model-written");
+  assert.equal(generatedSql({ name: "free_sql", params: { sql: 3 } }), null);
 });
 
 test("recipe runs send X-Assist-Caller: ui (recorded as triggered_by ui) and reuse", async () => {

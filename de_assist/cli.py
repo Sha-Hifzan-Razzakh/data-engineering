@@ -10,6 +10,8 @@
     de-assist analyses list --since 2026-12-18
     de-assist recipes prune --older-than-days 90 --execute
     de-assist db grant-writer --role assist_writer --password-env ASSIST_WRITER_PASSWORD --execute
+    ASSIST_FREE_SQL=true de-assist sql ask "How many runs did each pipeline have, by status?"
+    ASSIST_FREE_SQL=true de-assist sql eval          # accuracy of the SQL model (golden set)
 
 Settings come from the environment (``de_assist.settings``): ``ASSIST_PROFILE``,
 ``ASSIST_CONFIG``, ``ASSIST_DSN`` (writes ``assist.*`` and ``analytics.*``), ``INSPECT_DSN``
@@ -68,14 +70,20 @@ analyses_app = typer.Typer(
     help="Stored analyses: every answer with its evidence", no_args_is_help=True
 )
 db_app = typer.Typer(help="Database setup for the Assist writer role", no_args_is_help=True)
+sql_app = typer.Typer(
+    help="Model-written SQL (off unless ASSIST_FREE_SQL=true): schema, ask, run, eval",
+    no_args_is_help=True,
+)
 app.add_typer(queries_app, name="queries")
 app.add_typer(recipes_app, name="recipes")
 app.add_typer(recipe_app, name="recipe")
 app.add_typer(analyses_app, name="analyses")
 app.add_typer(db_app, name="db")
+app.add_typer(sql_app, name="sql")
 
 #: Statuses of an answer that are a finished command (exit 0); ``error`` exits 4.
 DONE_STATUSES = frozenset({"answered", "partial", "no_answer", "flagged"})
+SQL_OFF = "model-written SQL is off: set ASSIST_FREE_SQL=true (or sql.enabled in the config)"
 #: Longest cell printed in a human table (JSON output is never cut).
 CELL_CHARS = 40
 MISSING = "-"
@@ -159,11 +167,16 @@ def _usage_errors() -> Iterator[None]:
     from de_assist.analytics.recipe import RecipeParamsError, UnknownRecipe
     from de_assist.data.errors import QueryParamsError, UnknownQuery
     from de_assist.providers._common import ProviderConfigError
+    from de_assist.sql.errors import SqlRejected, SqlUnavailable
     from de_core.inspect.errors import BadRequest, NotFound
 
     try:
         yield
     except (UnknownQuery, QueryParamsError, UnknownRecipe, RecipeParamsError) as exc:
+        raise CommandUsageError(str(exc)) from exc
+    except SqlRejected as exc:
+        raise CommandUsageError(f"rejected: {exc}") from exc
+    except SqlUnavailable as exc:
         raise CommandUsageError(str(exc)) from exc
     except (NotFound, BadRequest) as exc:
         raise CommandUsageError(str(exc)) from exc
@@ -356,20 +369,29 @@ def _render_source(s: Mapping[str, Any]) -> list[str]:
             f"       version {version} · commit {commit} · indexed {_stamp(s.get('analysed_at'))}",
         ]
     params = {k: v for k, v in (s.get("params") or {}).items()}
+    generated = s["name"] == "free_sql" and isinstance(params.get("sql"), str)
+    sql_text = params.pop("sql", None) if generated else None
+    if generated:
+        params.pop("question", None)
     head = f"  [{label}] {kind} {s['name']}  {_params_text(params)}"
+    if generated:
+        head += "  (model-written SQL)"
     rows = s.get("row_count")
     detail = f"{MISSING if rows is None else rows} rows" + (
         " (truncated)" if s.get("truncated") else ""
     )
     if kind == "mart" and s.get("recipe_run_id") is not None:
         detail = f"recipe run {s['recipe_run_id']} · " + detail
-    return [
+    out = [
         head,
         f"       {detail} · analysed {_stamp(s.get('analysed_at'))}"
         f" · data as of {_stamp(s.get('data_as_of'))}"
         f" · business as of {_stamp(s.get('business_as_of'))}",
         f"       runs {_run_ids(s.get('run_ids') or [])}",
     ]
+    if sql_text:
+        out += [f"       | {line}" for line in str(sql_text).splitlines()]
+    return out
 
 
 def _as_of_lines(as_of: Mapping[str, Any]) -> list[str]:
@@ -508,6 +530,14 @@ def ask(
         str | None,
         typer.Option("--conversation", help="continue this conversation id (a follow-up)"),
     ] = None,
+    sql: Annotated[
+        bool | None,
+        typer.Option(
+            "--sql/--no-sql",
+            help="allow (or forbid) model-written SQL when no named query fits "
+            "(default: on when ASSIST_FREE_SQL / sql.enabled)",
+        ),
+    ] = None,
     as_json: Annotated[bool, typer.Option("--json", help="print the analysis as JSON")] = False,
 ) -> None:
     """Answer one question from the pipelines' data and docs; the analysis is stored.
@@ -522,6 +552,8 @@ def ask(
     opts = _options(ctx)
     settings = opts.settings()
     cfg = opts.assist_config(settings)
+    if sql and not cfg.sql.enabled:
+        raise CommandUsageError(SQL_OFF)
     _write_dsn(settings)
     qr = _query_runner()
 
@@ -535,6 +567,7 @@ def ask(
                 conversation_id=conversation,
                 as_of=at,
                 allow_recipe_runs=False if no_recipe_runs else None,
+                allow_sql=sql,
             )
         finally:
             await _close_index(assistant.doc_index)
@@ -589,7 +622,7 @@ def queries_list(
 
 def query_json(r: Any) -> dict[str, Any]:
     """A ``QueryResult`` as the API returns it (``POST /queries/{name}/run``)."""
-    return {
+    out = {
         "name": r.name,
         "params": r.params,
         "columns": list(r.columns),
@@ -600,6 +633,9 @@ def query_json(r: Any) -> dict[str, Any]:
         "sql_sha256": r.sql_sha256,
         "missing_sources": list(r.missing_sources),
     }
+    if getattr(r, "generated_sql", None) is not None:
+        out["generated_sql"] = r.generated_sql
+    return out
 
 
 def mart_json(r: Any) -> dict[str, Any]:
@@ -1056,6 +1092,205 @@ def db_grant_writer(
     )
 
 
+# --------------------------------------------------------------------------- model-written SQL
+def _sql_parts(ctx: typer.Context) -> tuple[Any, Any, Any]:
+    """(config, runner, writer) for the ``sql`` commands; usage error when the feature is off."""
+    from de_assist.retrieval.search import provider_env
+    from de_assist.sql.executor import FreeSqlRunner
+    from de_assist.sql.generate import build_sql_writer
+
+    opts = _options(ctx)
+    settings = opts.settings()
+    cfg = opts.assist_config(settings)
+    if not cfg.sql.enabled:
+        raise CommandUsageError(SQL_OFF)
+    runner = FreeSqlRunner(_query_runner(), cfg.sql)
+    with _usage_errors():
+        writer = build_sql_writer(cfg, env=provider_env(settings))
+    return cfg, runner, writer
+
+
+def _print_result(result: Mapping[str, Any]) -> None:
+    more = " (truncated at the limit)" if result["truncated"] else ""
+    masked = (result.get("params") or {}).get("masked") or []
+    lines = [
+        f"{result['row_count']} rows{more}",
+        _field("tables", ", ".join((result.get("params") or {}).get("tables") or []) or MISSING),
+        _field("masked", ", ".join(masked) or "none"),
+        *_as_of_lines(result["as_of"]),
+    ]
+    typer.echo("\n".join(lines))
+    typer.echo("")
+    typer.echo(table(result["columns"], result["rows"]))
+
+
+@sql_app.command("schema")
+def sql_schema(
+    ctx: typer.Context,
+    refresh: Annotated[bool, typer.Option(help="rebuild it from the database")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """The schema context the SQL model sees: tables, columns, PII flags, keys, joins."""
+    _, runner, _ = _sql_parts(ctx)
+    ctx_schema = runner.schema(refresh=refresh)
+    if as_json:
+        _json(ctx_schema.as_dict())
+    else:
+        typer.echo(ctx_schema.text())
+
+
+@sql_app.command("ask")
+def sql_ask(
+    ctx: typer.Context,
+    question: Annotated[str, typer.Argument(help="the question, in quotes")],
+    as_of: Annotated[
+        str | None,
+        typer.Option("--as-of", help="write the query for a past time (timestamp or date)"),
+    ] = None,
+    run: Annotated[
+        bool, typer.Option("--run/--no-run", help="run the query (default) or only check it")
+    ] = True,
+    as_json: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """Ask the SQL model for a query, check it and run it (one repair after a rejection or a
+    database error). No answer is written and nothing is stored: this shows the SQL step alone.
+
+    Exit 0 when a valid query ran (or, with --no-run, passed the checks) or the model said the
+    tables cannot answer; 4 when it was rejected, failed in the database or the model failed.
+    """
+    from de_assist.sql.generate import write_and_run
+
+    if not question.strip():
+        raise typer.BadParameter("the question is empty", param_hint="QUESTION")
+    at = parse_time(as_of, end_of_day=True) if as_of else None
+    _, runner, writer = _sql_parts(ctx)
+    outcome = asyncio.run(
+        write_and_run(" ".join(question.split()), writer=writer, runner=runner, as_of=at, run=run)
+    )
+    out: dict[str, Any] = outcome.as_dict()
+    if outcome.result is not None:
+        from de_assist.answer.trace import jsonify
+
+        out["result"] = jsonify(query_json(outcome.result))
+    if as_json:
+        _json(out)
+    else:
+        for i, attempt in enumerate(outcome.attempts, 1):
+            typer.echo(f"attempt {i}: {'valid' if attempt.valid else 'rejected'}")
+            for line in (attempt.sql or "(no SQL)").splitlines():
+                typer.echo(f"  | {line}")
+            if attempt.explanation:
+                typer.echo(f"  {attempt.explanation}")
+            for problem in attempt.problems:
+                typer.echo(f"  ! {problem}")
+            if attempt.error:
+                typer.echo(f"  ! database: {attempt.error}")
+        if "result" in out:
+            typer.echo("")
+            _print_result(out["result"])
+        elif outcome.failure:
+            typer.echo(outcome.reason)
+    if outcome.failure not in (None, "no_sql"):
+        raise typer.Exit(int(ReturnCode.FAILURE))
+
+
+@sql_app.command("run")
+def sql_run(
+    ctx: typer.Context,
+    sql: Annotated[str, typer.Argument(help="one SELECT, in quotes")],
+    as_of: Annotated[
+        str | None, typer.Option("--as-of", help="stamp the result for a past time")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """Check and run SQL with the same guards as model-written SQL (read-only, allow-list,
+    timeout, PII masked). Exit 64 when it is rejected or the database refuses it."""
+    import psycopg
+
+    from de_assist.answer.trace import jsonify
+
+    at = parse_time(as_of, end_of_day=True) if as_of else None
+    _, runner, _ = _sql_parts(ctx)
+    with _usage_errors():
+        try:
+            result = runner.run(sql, as_of=at)
+        except psycopg.OperationalError as exc:
+            if not isinstance(exc, psycopg.errors.QueryCanceled):
+                raise
+            raise CommandUsageError("database: the query took longer than the timeout") from exc
+        except psycopg.Error as exc:
+            first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+            raise CommandUsageError(f"database: {type(exc).__name__}: {first}") from exc
+    out = jsonify(query_json(result))
+    if as_json:
+        _json(out)
+        return
+    for line in str(result.generated_sql or "").splitlines():
+        typer.echo(f"| {line}")
+    typer.echo("")
+    _print_result(out)
+
+
+@sql_app.command("eval")
+def sql_eval(
+    ctx: typer.Context,
+    golden: Annotated[
+        Path | None,
+        typer.Option(help="golden YAML (default: tests/assist/sql/golden.yaml in the repo)"),
+    ] = None,
+    canned: Annotated[
+        bool,
+        typer.Option(help="run the golden file's canned SQL instead of asking the model"),
+    ] = False,
+    only: Annotated[
+        list[str] | None, typer.Option("--only", help="only this item id (repeatable)")
+    ] = None,
+    min_accuracy: Annotated[
+        float, typer.Option(help="exit 4 when accuracy (percent) is below this")
+    ] = 0.0,
+    as_json: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """Accuracy of model-written SQL over the golden set (the Inspector demo database: point
+    INSPECT_DSN at it). Asks the configured SQL model each question, runs its query and
+    compares the rows (order-insensitive, columns by value, numbers to 2 decimals)."""
+    from de_assist.sql.golden import load_golden, run_eval
+
+    opts = _options(ctx)
+    settings = opts.settings()
+    path = golden or repo_root(settings) / "tests" / "assist" / "sql" / "golden.yaml"
+    if not path.is_file():
+        raise CommandUsageError(f"no golden file at {path} (pass --golden PATH)")
+    try:
+        golden_set = load_golden(path)
+    except ValueError as exc:
+        raise CommandUsageError(str(exc)) from exc
+    _, runner, writer = _sql_parts(ctx)
+    report = asyncio.run(
+        run_eval(golden_set, writer=writer, runner=runner, canned=canned, only=only or ())
+    )
+    result = report.as_dict()
+    if as_json:
+        _json(result)
+    else:
+        typer.echo(
+            table(
+                ("id", "ok", "attempts", "reason"),
+                [(r.id, "yes" if r.ok else "NO", r.attempts, r.reason) for r in report.results],
+                width=70,
+            )
+        )
+        typer.echo("")
+        typer.echo(
+            f"accuracy {result['accuracy_pct']}% ({result['correct']}/{result['total']}) · "
+            f"mean attempts {result['mean_attempts']} · model {result['model']}"
+            + (" (canned SQL)" if canned else "")
+            + f" · tokens {result['usage']['tokens_in']}/{result['usage']['tokens_out']}"
+            f" · ${result['usage']['cost_usd']:.4f}"
+        )
+    if report.accuracy < min_accuracy:
+        raise typer.Exit(int(ReturnCode.FAILURE))
+
+
 # --------------------------------------------------------------------------- health
 @app.command()
 def health(
@@ -1081,6 +1316,14 @@ def health(
             typer.echo(_field(key, text))
         for key in ("planner", "read_db", "store"):
             typer.echo(_field(key, result[key]))
+        sql_state = result["sql"]
+        typer.echo(
+            _field(
+                "sql", "on " + " ".join(f"{k}={v}" for k, v in sql_state.items() if k != "allow")
+            )
+            if sql_state["enabled"]
+            else _field("sql", "off (ASSIST_FREE_SQL)")
+        )
     if result["status"] != "ok":
         raise typer.Exit(int(ReturnCode.FAILURE))
 
@@ -1113,8 +1356,22 @@ async def _health(cfg: AssistConfig, settings: AssistSettings) -> dict[str, Any]
             "model": cfg.embedding.model,
             "configured": emb_ok,
         },
+        "sql": {"enabled": cfg.sql.enabled},
     }
     healthy = llm_ok and emb_ok
+    if cfg.sql.enabled:
+        from de_assist.sql.generate import sql_model_name
+
+        sql_model = cfg.sql_model
+        sql_ok = _key_present(sql_model.resolved_key_env, sql_model.provider, env)
+        out["sql"].update(
+            model=sql_model_name(cfg),
+            configured=sql_ok,
+            prompt_version=cfg.sql.prompt_version,
+            limit=cfg.sql.limit,
+            allow=list(cfg.sql.allow),
+        )
+        healthy = healthy and sql_ok
     client = None
     try:
         client = build_qdrant_client(cfg, settings)
