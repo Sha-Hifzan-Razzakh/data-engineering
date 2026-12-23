@@ -1,0 +1,102 @@
+# Assist configuration (docs/assist/SPEC.md sections 6 and 12), read by de_assist.config.
+#
+# `base` holds what every profile shares; `profiles.<name>` is deep-merged over it. The profile
+# comes from ASSIST_PROFILE (default | offline). Secrets never go here: providers name the
+# environment variable that holds their key, and the Qdrant URL comes from QDRANT_URL.
+# Every value below is also the built-in default, so this file documents them and is the place
+# to change them.
+
+base:
+  qdrant:
+    collection_prefix: assist     # collection = assist__<model>__<dims>__<index fingerprint>
+    distance: cosine
+    sparse: {encoder: bm25-assist-v1, k1: 1.2, b: 0.75, avg_doc_tokens: 250}
+
+  retrieval:
+    # hybrid: dense + BM25 in parallel, fused with RRF. A question naming an identifier (a table
+    # such as gold.fact_transaction, a DAG id e1_*, a pipeline id P1, "run 123", a rule id D01a)
+    # goes to BM25 alone: exact names are what BM25 finds and embeddings blur.
+    strategy: hybrid
+    route_identifiers: true
+    fusion: rrf
+    rrf_k: 60
+    top_k: 8
+    max_top_k: 20
+    candidate_k: 30               # chunks each side retrieves before fusion and selection
+    max_context_tokens: 6000
+
+  reranker:
+    enabled: false                # http (Cohere / Jina / vLLM /rerank) or fake when turned on
+    candidates: 20
+
+  chunking:
+    chunk_size: 600
+    overlap: 80
+    min_tokens: 20
+    embed_metadata_keys: [doc_key, section]
+
+  corpus:
+    # First group that matches a file wins: narrow globs first.
+    include:
+      - source_kind: runbook
+        globs: ["docs/e1/runbooks/**/*.md"]
+      - source_kind: guide
+        globs: ["docs/guide/**/*.md", "README.md"]
+      - source_kind: contract
+        globs: ["contracts/**/*.yaml", "specs/**/contract.yaml"]
+      - source_kind: dag
+        globs: ["airflow/config/dags/*.yaml"]
+      - source_kind: spec
+        globs: ["specs/**/*.yaml", "specs/**/*.md", "docs/**/SPEC*.md", "docs/e1/**/*.md"]
+    exclude: ["**/images/**", "**/node_modules/**", "**/.*/**", "**/_build/**"]
+    max_file_bytes: 1000000
+
+  answer:
+    prompt_version: answer.v1
+    prompt_rows: 50               # rows per D / M item shown to the model
+    store_rows: 500               # rows per source kept in assist.analysis_source
+    strict_citations: true
+    doc_chars: 2000
+
+  planner:
+    prompt_version: plan.v1
+    max_steps: 6
+    fallback_to_rules: true
+
+  analytics:
+    allow_recipe_runs: true
+
+profiles:
+  default:
+    llm:
+      provider: openrouter        # OpenAI-compatible; base URL https://openrouter.ai/api/v1
+      model: z-ai/glm-5.3         # key from OPENROUTER_API_KEY
+      temperature: 0
+      max_output_tokens: 2048
+      timeout_s: 120
+      input_price_per_1m_tokens: 0.07     # OpenRouter list price, Oct 2026
+      output_price_per_1m_tokens: 1.40
+      options:                    # as policy-intel: no prompt retention, low reasoning effort
+        additional_kwargs:
+          extra_body:
+            provider: {require_parameters: true, data_collection: deny}
+            reasoning: {effort: low, exclude: true}
+    # planner_llm: {...}          # another model for the planner; unset uses llm
+    embedding:
+      provider: openai            # key from OPENAI_API_KEY
+      model: text-embedding-3-small
+      dimensions: 1536
+      price_per_1m_tokens: 0.02
+      cache_dir: ~/.cache/de_assist   # document embeddings cached on disk
+    qdrant:
+      location: server            # QDRANT_URL, QDRANT_API_KEY
+    chunking:
+      tokenizer: tiktoken
+
+  offline:
+    # Tests, CI and dry runs: no network, no key. Deterministic hash embeddings, an LLM that
+    # answers from the evidence it is given, Qdrant in-process.
+    llm: {provider: fake, model: evidence-echo}
+    embedding: {provider: fake, model: hash-bow-256, dimensions: 256}
+    qdrant: {location: memory}
+    chunking: {tokenizer: words}
