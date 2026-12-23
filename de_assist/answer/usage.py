@@ -3,15 +3,17 @@
 Provider-reported counts win; without them the prompt and the reply are estimated. The estimate
 uses tiktoken's ``cl100k_base`` when its encoding can be loaded, otherwise a word count. The
 fallback matters: tiktoken downloads the encoding on first use, and a sandbox or an air-gapped
-host refuses that, so counting must never depend on the network.
+host refuses that, so counting must never depend on the network. The encoding comes from
+``de_assist.ingestion.tokens.cl100k_encoding``, which tries the download once per process.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any
+
+from de_assist.ingestion.tokens import cl100k_encoding
 
 
 @dataclass(frozen=True)
@@ -40,15 +42,10 @@ class Usage:
         }
 
 
-@lru_cache(maxsize=1)
 def _encoding() -> Any:
-    """tiktoken's encoding, or None when tiktoken or its encoding file cannot be loaded."""
-    try:
-        import tiktoken
-
-        return tiktoken.get_encoding("cl100k_base")
-    except Exception:  # not installed, or the encoding download was refused
-        return None
+    """tiktoken's encoding, or None: the process-wide loader the chunker uses too, which tries
+    once and remembers a failure (``ASSIST_TOKENIZER=words`` skips it)."""
+    return cl100k_encoding()
 
 
 def estimate_tokens(text: str) -> int:

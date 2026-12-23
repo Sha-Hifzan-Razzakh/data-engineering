@@ -17,7 +17,7 @@ import psycopg
 import pytest
 from typer.testing import CliRunner, Result
 
-from de_assist.cli import DONE_STATUSES, app, scheduled_recipes
+from de_assist.cli import DONE_STATUSES, app, prune_recipe_runs, scheduled_recipes
 from de_core.inspect.demo import DemoSummary
 from tests.assist.graph.fixtures import P1
 
@@ -276,3 +276,51 @@ def test_a_failing_scheduled_recipe_exits_4(
     monkeypatch.setenv("INSPECT_DSN", cli_demo.dsn)
     monkeypatch.setenv("ASSIST_DSN", cli_demo.dsn)
     assert scheduled_recipes() == 4
+
+
+# --------------------------------------------------------------------------- prune (A5)
+def test_recipes_prune_reports_then_deletes_old_superseded_runs(
+    cli: Any, cli_demo: DemoSummary, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = ("recipe", "run", "run_reliability_daily", "-p", "days=23", "--no-reuse", "--json")
+    old = _json(cli(*args))["recipe_run_id"]
+    newest = _json(cli(*args))["recipe_run_id"]
+    with psycopg.connect(cli_demo.dsn) as conn:
+        conn.execute(
+            "UPDATE assist.recipe_run SET started_at = started_at - interval '200 days',"
+            " analysed_at = analysed_at - interval '200 days' WHERE recipe_run_id = %s",
+            (old,),
+        )
+    dry = _json(cli("recipes", "prune", "--json"))
+    assert dry["execute"] is False and old in dry["recipe_run_ids"]
+    assert newest not in dry["recipe_run_ids"]
+    assert dry["recipes"]["run_reliability_daily"]["mart_rows"] > 0
+    assert (
+        _scalar(
+            cli_demo.dsn, "SELECT count(*) FROM assist.recipe_run WHERE recipe_run_id = %s", (old,)
+        )
+        == 1
+    )
+
+    human = cli("recipes", "prune", "--older-than-days", "100", "--execute")
+    assert human.exit_code == 0, human.output
+    assert "deleted 1 recipe runs" in human.stdout and "run_reliability_daily" in human.stdout
+    assert (
+        _scalar(
+            cli_demo.dsn, "SELECT count(*) FROM assist.recipe_run WHERE recipe_run_id = %s", (old,)
+        )
+        == 0
+    )
+    assert cli("recipes", "prune", "--older-than-days", "0").exit_code == 64
+
+    # the Airflow callable of e1_analytics_daily's second task
+    monkeypatch.setenv("ASSIST_DSN", cli_demo.dsn)
+    assert prune_recipe_runs(older_than_days=90, execute=True) == 0
+    assert (
+        _scalar(
+            cli_demo.dsn,
+            "SELECT count(*) FROM assist.recipe_run WHERE recipe_run_id = %s",
+            (newest,),
+        )
+        == 1
+    )

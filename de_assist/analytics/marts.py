@@ -4,6 +4,9 @@ Marts are append-only: a run inserts its rows once, tagged with the standard col
 never updated. "Latest" is the newest succeeded run of the recipe (optionally for one params
 hash). Functions take an open psycopg connection; the caller owns the transaction.
 
+Pruning (:func:`prune_runs`) is the one delete: old runs nobody cites and that are not the
+latest result of their recipe and params go, their mart rows with them (``ON DELETE CASCADE``).
+
 Values read back are JSON-safe and match what a fresh run returns: numerics as ``float`` (the
 recipes round before storing, so nothing is lost), dates and timestamps as ISO strings
 (timestamps in UTC).
@@ -12,8 +15,8 @@ recipes round before storing, so nothing is lost), dates and timestamps as ISO s
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -21,7 +24,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from de_assist.analytics.recipe import get
+from de_assist.analytics.recipe import get, registry
 from de_assist.types import RecipeSpec, Row
 from de_core.inspect.db import jsonable, qualified, table_columns
 
@@ -53,6 +56,8 @@ RUN_COLUMNS = (
     "inputs",
     "rows_written",
     "error",
+    "last_checked_at",
+    "reuse_count",
 )
 
 
@@ -150,6 +155,20 @@ def succeeded_with_fingerprint(
         return cur.execute(q, (fingerprint, recipe)).fetchone()
 
 
+def mark_reused(conn: psycopg.Connection[Any], recipe_run_id: int, checked_at: datetime) -> None:
+    """Record that a call found the inputs of this run unchanged at ``checked_at`` and reused it.
+
+    ``last_checked_at`` only moves forward (a late, slow call does not set it back) and
+    ``reuse_count`` counts the calls. The schedule measures from this time, so a reused recipe is
+    not due again until its period has passed since the check (known issue A4).
+    """
+    conn.execute(
+        "UPDATE assist.recipe_run SET last_checked_at = GREATEST(last_checked_at, %s),"
+        " reuse_count = reuse_count + 1 WHERE recipe_run_id = %s",
+        (checked_at, recipe_run_id),
+    )
+
+
 def recipe_runs(
     conn: psycopg.Connection[Any], recipe: str, *, limit: int = 50, offset: int = 0
 ) -> list[dict[str, Any]]:
@@ -206,3 +225,100 @@ def recipe_columns(conn: psycopg.Connection[Any], recipe: str | RecipeSpec) -> t
     if names[: len(STANDARD_COLUMNS)] != STANDARD_COLUMNS:
         raise ValueError(f"{_spec(recipe).mart}: standard columns missing or out of order")
     return names[len(STANDARD_COLUMNS) :]
+
+
+# --------------------------------------------------------------------------- pruning
+#: The runs pruning may delete: older than the cutoff, cited by no analysis source, and not the
+#: newest succeeded run of their recipe and params hash (the result "latest" reads). Failed (and
+#: long-dead ``running``) runs older than the cutoff go too: they have no rows, nobody cites them.
+_PRUNABLE = """
+WITH newest AS (
+    SELECT DISTINCT ON (recipe, params_hash) recipe_run_id
+    FROM assist.recipe_run
+    WHERE status = 'succeeded'
+    ORDER BY recipe, params_hash, started_at DESC, recipe_run_id DESC
+)
+SELECT r.recipe_run_id, r.recipe, r.status
+FROM assist.recipe_run r
+WHERE r.started_at < %(cutoff)s
+  AND NOT EXISTS (
+      SELECT 1 FROM assist.analysis_source s WHERE s.recipe_run_id = r.recipe_run_id)
+  AND r.recipe_run_id NOT IN (SELECT recipe_run_id FROM newest)
+ORDER BY r.recipe_run_id
+"""
+
+
+@dataclass(frozen=True)
+class PruneRecipe:
+    """What pruning removes (or would remove) for one recipe."""
+
+    runs: int = 0
+    failed: int = 0
+    """Of ``runs``: the failed or unfinished ones (they have no mart rows)."""
+    mart_rows: int = 0
+
+
+@dataclass(frozen=True)
+class PruneReport:
+    cutoff: datetime
+    """Runs that started before this time were considered."""
+    execute: bool
+    """False: a dry run, nothing was deleted."""
+    runs: int
+    mart_rows: int
+    recipes: dict[str, PruneRecipe] = field(default_factory=dict)
+    recipe_run_ids: tuple[int, ...] = ()
+
+
+def prune_runs(
+    conn: psycopg.Connection[Any],
+    *,
+    older_than: timedelta,
+    now: datetime,
+    execute: bool = False,
+) -> PruneReport:
+    """Delete (``execute``) or count (the default, a dry run) the recipe runs nobody needs.
+
+    A run goes when it started more than ``older_than`` before ``now``, no
+    ``assist.analysis_source`` cites it, and it is not the newest succeeded run of its recipe
+    and params hash. Its mart rows go with it (``ON DELETE CASCADE``). Cited runs must stay: a
+    stored answer names the run its M rows came from. The delete repeats the "not cited" test,
+    so an analysis saved between the count and the delete keeps its run. The caller commits.
+    """
+    if older_than <= timedelta(0):
+        raise ValueError(f"older_than must be positive: {older_than}")
+    cutoff = now - older_than
+    found = conn.execute(_PRUNABLE, {"cutoff": cutoff}).fetchall()
+    by_recipe: dict[str, list[tuple[int, str]]] = {}
+    for run_id, recipe, status in found:
+        by_recipe.setdefault(str(recipe), []).append((int(run_id), str(status)))
+    known = registry()
+    summary: dict[str, PruneRecipe] = {}
+    for recipe, runs in sorted(by_recipe.items()):
+        ids = [i for i, _ in runs]
+        rows = 0
+        if recipe in known:  # a removed recipe's mart may be gone; its runs still go
+            counted = conn.execute(
+                sql.SQL("SELECT count(*) FROM {} WHERE recipe_run_id = ANY(%s)").format(
+                    qualified(known[recipe].spec.mart)
+                ),
+                (ids,),
+            ).fetchone()
+            rows = int(counted[0]) if counted else 0
+        failed = sum(1 for _, status in runs if status != "succeeded")
+        summary[recipe] = PruneRecipe(runs=len(ids), failed=failed, mart_rows=rows)
+    ids_all = tuple(int(r[0]) for r in found)
+    if execute and ids_all:
+        conn.execute(
+            "DELETE FROM assist.recipe_run r WHERE r.recipe_run_id = ANY(%s) AND NOT EXISTS ("
+            " SELECT 1 FROM assist.analysis_source s WHERE s.recipe_run_id = r.recipe_run_id)",
+            (list(ids_all),),
+        )
+    return PruneReport(
+        cutoff=cutoff,
+        execute=execute,
+        runs=len(ids_all),
+        mart_rows=sum(p.mart_rows for p in summary.values()),
+        recipes=summary,
+        recipe_run_ids=ids_all,
+    )

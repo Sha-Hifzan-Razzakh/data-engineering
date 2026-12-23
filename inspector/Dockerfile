@@ -7,6 +7,9 @@ WORKDIR /src/inspector
 COPY inspector/package.json inspector/package-lock.json ./
 RUN npm ci
 COPY inspector/ ./
+# Repo the Assist pages link quoted documents into (`<url>/blob/<commit>/<path>`); empty: the
+# upstream GitHub repo. docker compose build --build-arg VITE_REPO_URL=https://git.example/org/repo
+ARG VITE_REPO_URL=
 RUN npm run build
 
 # 2. The API, the engine package it reads with, and the files it shows (pipeline YAMLs, DAG specs).

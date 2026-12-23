@@ -162,10 +162,32 @@ VITE_FIXTURES=1 npm run dev      # no API needed: reads src/fixtures/*.json
 npm run typecheck                # tsc --noEmit
 npm run build                    # typecheck + vite build into inspector/dist
 npm run fixtures                 # regenerate src/fixtures from the real configs (scripts/make_fixtures.py)
+npm test                         # unit tests (Node's test runner): page helpers, the Assist client, its fixtures
 ```
 
 With fixtures on, the nav foot says `Fixture data (VITE_FIXTURES=1)`. To call the API from another
 origin, set `INSPECT_CORS_ORIGINS`.
+
+The Assist fixtures (`src/fixtures/assist/*.json`) are captured from a live Inspector with
+`ASSIST_ENABLED=true` on the offline profile, so they are what the API returns. On a fresh demo
+database (the questions and runs the script makes are stored there):
+
+```bash
+de-inspect demo --create --dsn postgresql://postgres@localhost:5432/e1_inspect_demo
+python3 inspector/scripts/make_fixtures.py --assist \
+    --dsn postgresql://postgres@localhost:5432/e1_inspect_demo
+# or against an Inspector already serving assist: --assist --base http://127.0.0.1:8090
+```
+
+With `--dsn` the script migrates the database, indexes two docs into an on-disk Qdrant, starts
+`de-inspect serve` on a free port, asks the questions (one follow-up, two re-runs), runs a recipe
+twice (the second is reused), saves every GET the pages make and stops the server. It needs the
+`api` and `assist` extras.
+
+Assist pages link quoted documents to `https://github.com/Sha-Hifzan-Razzakh/data-engineering`
+(`/blob/<commit>/<path>`). A fork or a mirror sets its own at build time:
+`VITE_REPO_URL=https://git.example/org/repo npm run build`, or for the image
+`docker build --build-arg VITE_REPO_URL=https://git.example/org/repo -f inspector/Dockerfile .`.
 
 ---
 

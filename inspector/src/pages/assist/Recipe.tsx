@@ -63,6 +63,7 @@ function MartView({ m, onPage }: { m: MartPage; onPage: (p: number) => void }) {
             <StatusChip status={run.status} />
             <span className="muted" style={{ fontSize: 13 }}>
               by {run.triggered_by} · v{run.version} · {fmtInt(run.rows_written)} rows · took {fmtDuration(took(run))}
+              {run.reuse_count > 0 && <> · reused {fmtInt(run.reuse_count)}×, inputs last checked <When iso={run.last_checked_at} /></>}
               {run.analysis_id && <> · for analysis <Link to={`/analyses/${run.analysis_id}`}>{run.analysis_id.slice(0, 8)}</Link></>}
             </span>
           </div>
@@ -161,7 +162,7 @@ function RecipeBody({ recipe, onRan }: { recipe: R; onRan: () => void }) {
             ["Key", <code>{recipe.key.join(", ")}</code>],
             ["Columns", <span className="row" style={{ gap: "2px 8px" }}>{recipe.columns.map((c) => <code key={c}>{c}</code>)}</span>],
             ["Inputs", <span className="row" style={{ gap: 6 }}>{recipe.inputs.map((q) => <Link key={q} to={`/analytics/queries?q=${q}`}><code>{q}</code></Link>)}</span>],
-            ["Schedule", <>{recipe.schedule ?? <span className="muted">on demand</span>} <FreshChip schedule={recipe.schedule} analysedAt={recipe.latest_run?.analysed_at} status={recipe.latest_run?.status} /></>],
+            ["Schedule", <>{recipe.schedule ?? <span className="muted">on demand</span>} <FreshChip schedule={recipe.schedule} analysedAt={recipe.latest_run?.analysed_at} status={recipe.latest_run?.status} checkedAt={recipe.latest_run?.last_checked_at} /></>],
             ["Version", recipe.version],
           ]} />
         </div>
@@ -199,7 +200,7 @@ function RecipeBody({ recipe, onRan }: { recipe: R; onRan: () => void }) {
               { key: "id", label: "Run", render: (r) => <span className="nowrap">#{r.recipe_run_id}</span> },
               { key: "status", label: "Status", render: (r) => <><StatusChip status={r.status} />{r.error && <span className="cell-sub s-fail clamp3" title={r.error}>{r.error}</span>}</> },
               { key: "triggered_by", label: "By", render: (r) => r.triggered_by },
-              { key: "analysed_at", label: "Analysed", render: (r) => <When iso={r.analysed_at} /> },
+              { key: "analysed_at", label: "Analysed", render: (r) => <><When iso={r.analysed_at} />{r.reuse_count > 0 && <span className="cell-sub" title="Later calls found the inputs unchanged and reused this run">reused {fmtInt(r.reuse_count)}× · checked <When iso={r.last_checked_at} /></span>}</> },
               { key: "data_as_of", label: "Data as of", render: (r) => <><When iso={r.data_as_of} /><span className="cell-sub">business <When iso={r.business_as_of} /></span></> },
               { key: "params", label: "Params", render: (r) => <ParamsText params={r.params} /> },
               { key: "rows_written", label: "Rows", align: "right", render: (r) => fmtInt(r.rows_written) },

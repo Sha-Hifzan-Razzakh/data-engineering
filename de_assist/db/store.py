@@ -712,10 +712,19 @@ def run_dict(run: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k in marts.RUN_COLUMNS:
         v = run.get(k)
-        if k in ("started_at", "ended_at", "analysed_at", "data_as_of", "business_as_of"):
+        if k in (
+            "started_at",
+            "ended_at",
+            "analysed_at",
+            "data_as_of",
+            "business_as_of",
+            "last_checked_at",
+        ):
             out[k] = _iso(v)
         elif k == "run_ids":
             out[k] = [int(x) for x in v or ()]
+        elif k == "reuse_count":
+            out[k] = int(v or 0)
         elif k in ("analysis_id",):
             out[k] = None if v is None else str(v)
         elif k == "fingerprint" or k == "params_hash":

@@ -78,6 +78,10 @@ def test_analytics_dag_runs_after_the_p1_and_p2_daily_loads() -> None:
     task = analytics.task("scheduled_recipes")
     assert task.callable == "de_assist.cli.scheduled_recipes"
     assert task.params == {"triggered_by": "airflow"}
+    prune = analytics.task("prune_recipe_runs")
+    assert prune.callable == "de_assist.cli.prune_recipe_runs"
+    assert prune.depends_on == ["scheduled_recipes"]
+    assert prune.params == {"older_than_days": 90, "execute": True}
 
 
 def test_defaults_applied(tmp_path: Path) -> None:

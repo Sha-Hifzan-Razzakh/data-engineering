@@ -11,8 +11,11 @@ import { AnalysisStatusChip, ParamsText, RunLinks, Sha, TimeStrip, When } from "
 import { ResultChart, ResultTable } from "./results";
 import { answerParts, issueText } from "./rows";
 
+/** The repo the S passages link into: `VITE_REPO_URL` at build time (a fork, a mirror, GitHub Enterprise), else upstream. */
+export const DEFAULT_REPO_URL = "https://github.com/Sha-Hifzan-Razzakh/data-engineering";
+export const REPO_URL = (import.meta.env.VITE_REPO_URL || DEFAULT_REPO_URL).replace(/\/+$/, "");
 /** Where the repo's docs are browsed at the commit they were indexed from. */
-const REPO_BLOB = "https://github.com/Sha-Hifzan-Razzakh/data-engineering/blob";
+const REPO_BLOB = `${REPO_URL}/blob`;
 
 export const KIND_TEXT: Record<string, string> = { query: "raw numbers", mart: "processed", doc: "document" };
 

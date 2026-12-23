@@ -731,16 +731,29 @@ Qdrant and is derived from the repo, so it can always be rebuilt.
 ### 19.1 The ASSIST_DSN role
 
 Create a role that can write the two schemas and nothing else. Run as the owner of the
-database (the role that runs `engine db upgrade`, here `e1bank`), after migrations 0005 and 0006:
+database (the role that runs `engine db upgrade`, here `e1bank`), after the migrations (0005
+to 0007):
+
+```bash
+export ASSIST_WRITER_PASSWORD=change-me
+de-assist db grant-writer --role assist_writer                     # print the SQL
+de-assist db grant-writer --role assist_writer --password-env ASSIST_WRITER_PASSWORD --execute
+# role assist_writer: created, password set, granted write on assist and analytics in e1bank ...
+```
+
+`--execute` connects with `E1BANK_DSN` (or `--dsn`), creates the `LOGIN` role when it is missing
+with the password from the named variable (never printed), sets that password when the role
+exists, and applies these grants (`de_assist/db/grants.py`; a test keeps this block equal to it):
 
 ```sql
-CREATE ROLE assist_writer LOGIN PASSWORD 'change-me';
 GRANT CONNECT ON DATABASE e1bank TO assist_writer;
 GRANT USAGE, CREATE ON SCHEMA assist, analytics TO assist_writer;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA assist, analytics TO assist_writer;
--- tables a later migration adds (a new recipe's mart) get the same rights
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA assist, analytics TO assist_writer;
 ALTER DEFAULT PRIVILEGES FOR ROLE e1bank IN SCHEMA assist, analytics
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO assist_writer;
+ALTER DEFAULT PRIVILEGES FOR ROLE e1bank IN SCHEMA assist, analytics
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO assist_writer;
 ```
 
 ```bash
@@ -748,20 +761,25 @@ export ASSIST_DSN=postgresql://assist_writer:change-me@localhost:5432/e1bank
 de-assist health          # store ok
 ```
 
-- No sequence grants are needed: `assist.recipe_run.recipe_run_id` is an identity column.
+- The statements are idempotent: run the command again after every migration (the Airflow
+  compose does, in `airflow-init`).
+- Sequence rights cover a later table with a serial key; today every key is an identity column.
 - The role reads nothing outside the two schemas: `SELECT count(*) FROM ctl.run` as
   `assist_writer` fails with `permission denied for schema ctl`. Every read of `ctl`, `gold` and
   quarantine goes through `INSPECT_DSN` (point it at a read-only role, as for the Inspector).
-- `ALTER DEFAULT PRIVILEGES FOR ROLE` must name the role that creates the tables. If migrations
-  run as another role, use that one, or repeat the `GRANT ... ON ALL TABLES` after each migration.
-  A missing grant shows as `permission denied for table <mart>` on the first run of a new recipe.
-- `UPDATE` is for the run records (`running` → `succeeded` / `failed`, the analysis link);
-  mart rows are never updated in place. Assist itself deletes nothing: `DELETE` is there for
-  pruning old runs with the same role (19.3).
+- `ALTER DEFAULT PRIVILEGES FOR ROLE` must name the role that creates the tables (`--owner`,
+  default the user of the DSN). If migrations run as another role, use that one, or run the
+  command again after each migration. A missing grant shows as `permission denied for table
+  <mart>` on the first run of a new recipe.
+- `UPDATE` is for the run records (`running` → `succeeded` / `failed`, the analysis link, the
+  reuse stamp); mart rows are never updated in place. `DELETE` is for pruning old runs (19.3).
 - Unset, `ASSIST_DSN` falls back to `E1BANK_DSN` (the owner): fine locally, not in production.
-- In the Airflow compose, `e1_analytics_daily` reads and writes with the compose database
-  (`AIRFLOW_E1BANK_DSN`, else the `postgres` service); point `ASSIST_DSN` and `INSPECT_DSN` in
-  `docker-compose.airflow.yml` at the restricted roles in production.
+- In the Airflow compose, `airflow-init` runs `engine db upgrade` and then this command with
+  `ASSIST_WRITER_PASSWORD` (default `assist_writer`, set your own in `.env`), and
+  `e1_analytics_daily` writes as `assist_writer` (`AIRFLOW_ASSIST_DSN` overrides the DSN). It
+  reads through `INSPECT_DSN`, the compose database; point that at a read-only role in
+  production. Started without `docker-compose.yml` there is no e1bank database and the step is
+  skipped.
 
 ### 19.2 Reindex after the docs change
 
@@ -782,30 +800,41 @@ failed; the output names it, the others are indexed.
 ### 19.3 The recipe schedule
 
 `e1_analytics_daily` (09:00 Asia/Dubai) runs `de-assist recipe run --scheduled`: each daily recipe
-with no succeeded run (default params) in the last 20 hours, the weekly `bank_quarter_movers`
-after 6.5 days. Unpause it like the other DAGs. Each run is a row in `assist.recipe_run`:
+with no succeeded run (default params) run or re-checked in the last 20 hours, the weekly
+`bank_quarter_movers` after 6.5 days; then it prunes old runs (below). Unpause it like the other
+DAGs. Each run is a row in `assist.recipe_run`:
 
 ```sql
-SELECT recipe, status, triggered_by, started_at, rows_written, data_as_of, error
+SELECT recipe, status, triggered_by, started_at, last_checked_at, reuse_count, rows_written,
+       data_as_of, error
 FROM assist.recipe_run
-WHERE started_at >= now() - interval '2 days'
+WHERE greatest(started_at, last_checked_at) >= now() - interval '2 days'
 ORDER BY started_at DESC;
 ```
 
 - A failed recipe returns 4 from the task, so Airflow retries (3 times, doubling from 2 minutes)
   and alerts; the retry runs only the recipes still due. The error is in `recipe_run.error`.
-- On unchanged inputs a recipe is **reused**: nothing is written and it stays due, so the next
-  call reads its inputs again (cheap) until the data moves.
+- On unchanged inputs a recipe is **reused**: no new run and no mart rows; the reused run gets
+  `last_checked_at` (when the inputs were found unchanged) and `reuse_count` + 1, and the
+  schedule counts from that check, so the recipe is not due again for its period.
 - A load that lands after 09:00 reaches the marts the next day. To refresh now:
   `de-assist recipe run <recipe> --no-reuse` (default params), or trigger the DAG after waiting 20
   hours since the last run.
 - A recipe whose computation changes gets a new `version`; old rows keep theirs, and "latest"
   per recipe and params is the newest succeeded run.
-- Marts are append-only and grow by one run of rows per recipe per day. To prune, delete old
-  runs: `DELETE FROM assist.recipe_run WHERE started_at < now() - interval '180 days' AND
-  recipe_run_id NOT IN (SELECT recipe_run_id FROM assist.analysis_source WHERE recipe_run_id IS
-  NOT NULL);` (mart rows go with their run, `ON DELETE CASCADE`; a run an analysis cites must stay:
-  a mart source has to name its run).
+- Marts are append-only and grow by one run of rows per recipe per day the inputs change. The
+  DAG's second task, `prune_recipe_runs` (after `scheduled_recipes` succeeded), deletes runs that
+  started more than 90 days ago, that no analysis cites, and that are not the newest succeeded
+  run of their recipe and params; failed runs that old go too. Mart rows go with their run
+  (`ON DELETE CASCADE`). A run an analysis cites always stays: a mart source names its run. By
+  hand, a dry run first:
+
+```bash
+de-assist recipes prune                         # older than 90 days; reports, deletes nothing
+de-assist recipes prune --older-than-days 90 --execute
+# runs started before 2026-09-24T09:10:17.404549+00:00: deleted 2 recipe runs, 9 mart rows
+# (then the count per recipe: runs, failed, mart_rows; --json for the run ids)
+```
 
 ### 19.4 Qdrant backup and restore
 

@@ -3,10 +3,16 @@
 import { Link, useNavigate } from "react-router-dom";
 
 import { useLoad } from "../../api";
-import { assist, type Recipe } from "../../api/assist";
+import { assist, type Recipe, type RecipeRun } from "../../api/assist";
 import { AssistError, AssistGate, FreshChip, HealthLine, When } from "../../components/assist/common";
 import { DataTable } from "../../components/DataTable";
 import { StatusChip } from "../../components/ui";
+
+/** When the latest run was computed or last re-checked (the later one): what freshness sorts by. */
+function lastSeen(run: RecipeRun | null | undefined): string | undefined {
+  if (!run) return undefined;
+  return run.last_checked_at && run.last_checked_at > run.analysed_at ? run.last_checked_at : run.analysed_at;
+}
 
 function Catalog() {
   const navigate = useNavigate();
@@ -55,8 +61,8 @@ function Catalog() {
             },
           },
           {
-            key: "fresh", label: "Freshness", sort: (r) => r.latest_run?.analysed_at, render: (r) => (
-              <FreshChip schedule={r.schedule} analysedAt={r.latest_run?.analysed_at} status={r.latest_run?.status} />
+            key: "fresh", label: "Freshness", sort: (r) => lastSeen(r.latest_run), render: (r) => (
+              <FreshChip schedule={r.schedule} analysedAt={r.latest_run?.analysed_at} status={r.latest_run?.status} checkedAt={r.latest_run?.last_checked_at} />
             ),
           },
         ]}

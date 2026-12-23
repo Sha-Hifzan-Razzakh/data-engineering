@@ -4,12 +4,20 @@ tiktoken downloads its encoding file on first use. The offline profile asks for 
 never touch the network; ``tiktoken`` falls back to the estimate (with a warning) when the file
 cannot be fetched. ``Tokenizer.name`` says which one is in use, and the index fingerprint includes
 it, because the two chunk differently.
+
+:func:`cl100k_encoding` is the one loader of the encoding for the whole process (chunking here,
+usage estimates in ``de_assist.answer.usage``): it tries once and remembers the outcome, success
+or failure, so a host without network access pays for one refused download, not one per call
+(known issue A8). ``ASSIST_TOKENIZER=words`` skips tiktoken entirely: every count and split is
+the word estimate, and the index fingerprint says so.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import re
+import threading
 from functools import lru_cache
 from typing import Any
 
@@ -17,17 +25,64 @@ log = logging.getLogger(__name__)
 _WORD = re.compile(r"\S+\s*")
 _RATIO = 1.33  # tokens per whitespace word, roughly, for English prose and code
 
+TOKENIZER_ENV = "ASSIST_TOKENIZER"
+ENCODING = "cl100k_base"
+
+_lock = threading.Lock()
+_loaded = False
+_encoding: Any = None
+
+
+def tiktoken_disabled() -> bool:
+    """``ASSIST_TOKENIZER=words``: never load tiktoken (air-gapped hosts, reproducible counts)."""
+    return os.environ.get(TOKENIZER_ENV, "").strip().lower() == "words"
+
+
+def _load_encoding() -> Any:
+    import tiktoken
+
+    return tiktoken.get_encoding(ENCODING)
+
+
+def cl100k_encoding() -> Any:
+    """tiktoken's ``cl100k_base`` encoding, or None when it cannot be loaded or is turned off.
+
+    The first call tries to load it (tiktoken may download the file); every later call in the
+    process returns what that attempt gave, so a failure is never retried.
+    """
+    global _loaded, _encoding
+    if tiktoken_disabled():
+        return None
+    if _loaded:
+        return _encoding
+    with _lock:
+        if not _loaded:
+            try:
+                _encoding = _load_encoding()
+            except Exception as exc:  # not installed, or the encoding download was refused
+                _encoding = None
+                log.warning(
+                    "tiktoken unavailable (%s: %s): estimating tokens from words for the rest"
+                    " of this process; set %s=words to skip it",
+                    type(exc).__name__,
+                    str(exc).strip().splitlines()[0] if str(exc).strip() else "",
+                    TOKENIZER_ENV,
+                )
+            _loaded = True
+    return _encoding
+
+
+def reset_encoding_cache() -> None:
+    """Forget the outcome of the load (tests)."""
+    global _loaded, _encoding
+    with _lock:
+        _loaded, _encoding = False, None
+    _tokenizer.cache_clear()
+
 
 class Tokenizer:
     def __init__(self, kind: str = "words") -> None:
-        self._enc: Any = None
-        if kind == "tiktoken":
-            try:
-                import tiktoken
-
-                self._enc = tiktoken.get_encoding("cl100k_base")
-            except Exception:  # encoding file not cached and no network
-                log.warning("tiktoken unavailable: estimating tokens from words")
+        self._enc: Any = cl100k_encoding() if kind == "tiktoken" else None
 
     @property
     def name(self) -> str:
@@ -65,6 +120,11 @@ class Tokenizer:
         return " ".join(words[-max(1, int(n / _RATIO)) :])
 
 
-@lru_cache
 def get_tokenizer(kind: str = "words") -> Tokenizer:
+    """The tokenizer of ``kind``; ``ASSIST_TOKENIZER=words`` turns ``tiktoken`` into words."""
+    return _tokenizer("words" if tiktoken_disabled() else kind)
+
+
+@lru_cache
+def _tokenizer(kind: str) -> Tokenizer:
     return Tokenizer(kind)

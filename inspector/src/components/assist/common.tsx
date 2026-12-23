@@ -138,22 +138,50 @@ export function isoToLocal(iso: string | null | undefined): string {
 }
 
 // ---------------------------------------------------------------- freshness of a recipe's latest run
-/** Mirrors run_scheduled (SPEC 5.2): daily is due after 20 h without a succeeded run, weekly after 6.5 days. */
-export function freshness(schedule: string | null, analysedAt: string | null | undefined, status: string | null | undefined, now = Date.now()): { tone: Tone; text: string; title: string } {
+/** Mirrors run_scheduled (SPEC 5.2): daily is due after 20 h without a succeeded run, weekly after 6.5 days. The age counts
+ *  from the later of the run (analysedAt) and its last check (checkedAt: a call that found the inputs unchanged and reused
+ *  it), as the schedule does. */
+export function freshness(
+  schedule: string | null,
+  analysedAt: string | null | undefined,
+  status: string | null | undefined,
+  now = Date.now(),
+  checkedAt?: string | null,
+): { tone: Tone; text: string; title: string } {
   if (!analysedAt) return { tone: "none", text: "never run", title: "No recipe run recorded yet." };
-  const ageH = (now - Date.parse(analysedAt)) / 3600_000;
-  const age = ageH < 1 ? `${Math.max(0, Math.round(ageH * 60))} min` : ageH < 48 ? `${ageH.toFixed(ageH < 10 ? 1 : 0)} h` : `${(ageH / 24).toFixed(1)} d`;
-  if (status === "failed") return { tone: "fail", text: `failed ${age} ago`, title: "The latest run failed." };
+  const ran = Date.parse(analysedAt);
+  const checked = checkedAt ? Date.parse(checkedAt) : NaN;
+  const latest = Number.isFinite(checked) && checked > ran ? checked : ran;
+  const fmtAge = (t: number) => {
+    const h = (now - t) / 3600_000;
+    return h < 1 ? `${Math.max(0, Math.round(h * 60))} min` : h < 48 ? `${h.toFixed(h < 10 ? 1 : 0)} h` : `${(h / 24).toFixed(1)} d`;
+  };
+  const ageH = (now - latest) / 3600_000;
+  const age = fmtAge(latest);
+  const wasChecked = latest !== ran;
+  const how = wasChecked ? `checked ${age} ago` : `${age} old`;
+  const note = wasChecked ? ` Computed ${fmtAge(ran)} ago; the inputs were found unchanged ${age} ago and the result reused.` : "";
+  if (status === "failed") return { tone: "fail", text: `failed ${fmtAge(ran)} ago`, title: "The latest run failed." };
   if (status === "running") return { tone: "run", text: "running", title: "A run is in progress." };
   const limit = schedule === "daily" ? 20 : schedule === "weekly" ? 6.5 * 24 : null;
-  if (limit == null) return { tone: "none", text: `${age} old · on demand`, title: "No schedule: it runs when asked (the agent, the UI, the CLI)." };
+  if (limit == null) return { tone: "none", text: `${how} · on demand`, title: `No schedule: it runs when asked (the agent, the UI, the CLI).${note}` };
   return ageH <= limit
-    ? { tone: "ok", text: `fresh · ${age} old`, title: `Ran within the ${schedule} window (${limit} h).` }
-    : { tone: "warn", text: `due · ${age} old`, title: `Older than the ${schedule} window (${limit} h): the next scheduled run will refresh it.` };
+    ? { tone: "ok", text: `fresh · ${how}`, title: `Ran or re-checked within the ${schedule} window (${limit} h).${note}` }
+    : { tone: "warn", text: `due · ${how}`, title: `Older than the ${schedule} window (${limit} h): the next scheduled run will refresh it.${note}` };
 }
 
-export function FreshChip({ schedule, analysedAt, status }: { schedule: string | null; analysedAt: string | null | undefined; status: string | null | undefined }) {
-  const f = freshness(schedule, analysedAt, status);
+export function FreshChip({
+  schedule,
+  analysedAt,
+  status,
+  checkedAt,
+}: {
+  schedule: string | null;
+  analysedAt: string | null | undefined;
+  status: string | null | undefined;
+  checkedAt?: string | null;
+}) {
+  const f = freshness(schedule, analysedAt, status, Date.now(), checkedAt);
   return <span className={`chip s-${f.tone}`} title={f.title}>{f.text}</span>;
 }
 
