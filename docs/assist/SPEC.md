@@ -1,6 +1,6 @@
 # Assist: ask the pipelines, with timestamped answers
 
-Status: build spec for the `epic/assist` PRs (ASSIST-01 … ASSIST-08). Every PR in the epic codes
+Status: build spec for the `epic/assist` PRs (ASSIST-01 … ASSIST-09). Every PR in the epic codes
 against this file and `de_assist/types.py`. Where this file and the code disagree, fix one of them
 in the same PR; never leave them apart.
 
@@ -264,7 +264,10 @@ implements the `RecipeRunner` protocol.
 2. `fingerprint = sha256(name, version, canonical params JSON, for each input: data_as_of,
    sql_sha256, sha256 of its canonical rows JSON)`;
 3. `reuse` and a succeeded `assist.recipe_run` with the same fingerprint exists → return its rows
-   read back from the mart (`reused=True`, `as_of` of that run); nothing is written;
+   read back from the mart (`reused=True`, `as_of` of that run); no run and no rows are written,
+   but that run's `last_checked_at` is set to the call's clock (never moved back) and its
+   `reuse_count` incremented, in a short transaction of its own (a failure there is logged and
+   the reuse still returns; ASSIST-09, migration 0007);
 4. otherwise insert `assist.recipe_run` (status `running`, with `inputs`, `data_as_of`,
    `business_as_of`, `run_ids`) and commit; a truncated input fails the run; compute; then in one
    transaction insert the rows with the standard columns and set `succeeded`, `rows_written`,
@@ -287,8 +290,10 @@ implements the `RecipeRunner` protocol.
 
 `run_scheduled(*, query_runner, write_dsn, triggered_by="airflow"|"cli", now=None, names=None)`
 runs, with default params, every recipe whose schedule is due: `daily` when it has no succeeded
-run (default params hash) in the last 20 h, `weekly` in the last 6.5 days. A failure does not stop
-the others; each recipe gets an outcome `ran`, `reused`, `not_due` or `failed`.
+run (default params hash) in the last 20 h, `weekly` in the last 6.5 days, measured from
+`greatest(started_at, last_checked_at)` of that run (`due(schedule, started_at, now,
+last_checked_at)`), so a reuse on unchanged data counts as a run. A failure does not stop the
+others; each recipe gets an outcome `ran`, `reused`, `not_due` or `failed`.
 
 ### 5.3 Marts
 
@@ -308,6 +313,13 @@ PRIMARY KEY (recipe_run_id, <key columns>)
 
 A test compares each recipe's declared columns with the table in a migrated database.
 "Latest result" = rows of the newest succeeded `recipe_run` for that recipe and params hash.
+
+Pruning (ASSIST-09): `marts.prune_runs(conn, *, older_than, now, execute=False) -> PruneReport`
+deletes the `assist.recipe_run` rows that started before `now - older_than`, that no
+`assist.analysis_source.recipe_run_id` cites and that are not the newest succeeded run of their
+(recipe, params hash); failed runs that old go too, and mart rows by `ON DELETE CASCADE`. A dry
+run by default; the report has the cutoff, run and mart-row counts per recipe and the run ids.
+CLI `de-assist recipes prune`, and the second task of `e1_analytics_daily`.
 
 ### 5.4 Initial recipes (ASSIST-04)
 
@@ -511,8 +523,12 @@ assist.analysis_source (analysis_id, label, kind query|mart|doc, name, params js
 assist.recipe_run    (recipe_run_id bigint identity PK, recipe, version, params jsonb, params_hash,
                       fingerprint char(64), status running|succeeded|failed, triggered_by,
                       analysis_id NULL, started_at, ended_at, analysed_at, data_as_of,
-                      business_as_of, run_ids bigint[], inputs jsonb, rows_written, error)
+                      business_as_of, run_ids bigint[], inputs jsonb, rows_written, error,
+                      last_checked_at timestamptz NULL, reuse_count integer >= 0 DEFAULT 0)
 ```
+
+`last_checked_at` and `reuse_count` come from migration 0007 (ASSIST-09): the last time a call
+found the inputs unchanged and reused the run, and how many calls did.
 
 Indexes: `analysis(analysed_at DESC)`, GIN on `analysis_source(run_ids)` (runs → analyses),
 `recipe_run(recipe, params_hash, started_at DESC)`, `recipe_run(fingerprint) WHERE status='succeeded'`.
@@ -569,6 +585,12 @@ recipe, recipe run), `RECIPE_FAILED` 500, `DB_UNAVAILABLE` / `UNAVAILABLE` 503.
 | GET | `/recipes/{name}/runs` | `page, page_size` | recipe runs, newest first |
 | GET | `/marts/{recipe}` | `recipe_run_id` (default: latest), `page, page_size` | mart rows of one run, with the run |
 
+A recipe run object (in `/recipes` `latest_run`, `/recipes/{name}/runs`, `/marts/{recipe}` `run`)
+has the `assist.recipe_run` columns of §9: `recipe_run_id, recipe, version, params, params_hash,
+fingerprint, status, triggered_by, analysis_id, started_at, ended_at, analysed_at, data_as_of,
+business_as_of, run_ids, inputs, rows_written, error`, and since ASSIST-09 (additive)
+`last_checked_at` (ISO or null) and `reuse_count` (integer).
+
 `from`/`to` take a date (the whole UTC day) or a timestamp (inclusive); `page_size` is capped at
 200. `run_id` filter on `/analyses` uses `analysis_source.run_ids`; the Run report page calls it.
 
@@ -586,7 +608,7 @@ New nav group **Assist**:
 * **Analysis** (`/analyses/:id`): answer, sources, plan, checks (figures and where each was
   found), trace stages, usage; buttons **Re-run** and **Compare** (with its re-runs).
 * **Analytics** (`/analytics`, `/analytics/:recipe`): recipe catalog with last run, schedule,
-  freshness; a recipe page with params form, **Run** button, run history, and the mart rows of the
+  freshness (from the later of `analysed_at` and `last_checked_at`, as the schedule counts); a recipe page with params form, **Run** button, run history, and the mart rows of the
   chosen run (history picker by `analysed_at`) with a chart.
 * **Raw numbers** (`/analytics/queries`): the query catalog; run one with a params form and see
   the `QueryResult` rows and their `as_of` (the unprocessed numbers, no LLM).
@@ -595,7 +617,9 @@ New nav group **Assist**:
 * Without assist (404) or with assist unavailable (503 / health `unavailable`) every page shows
   an empty state that names `ASSIST_ENABLED` or the startup error. The pages load as their own
   chunks; the client is `inspector/src/api/assist.ts`; with `VITE_FIXTURES=1` the GETs read
-  `inspector/src/fixtures/assist/*.json` and POSTs are refused.
+  `inspector/src/fixtures/assist/*.json` and POSTs are refused. The fixtures are captured from a
+  live Inspector (`python3 inspector/scripts/make_fixtures.py --assist --dsn <demo db>`). S links
+  go to `VITE_REPO_URL` (build time; default the upstream GitHub repo).
 
 ## 12. CLI, Airflow, compose, configuration
 
@@ -609,18 +633,23 @@ mode on disk, so offline commands share one index):
 | `queries list` / `queries run NAME [--param k=v]... [--json]` | the catalog / raw numbers |
 | `recipes list` / `recipe run NAME [--param k=v]... [--no-reuse]` / `recipe run --scheduled [--triggered-by airflow\|cli]` | recipes |
 | `analyses list [--since] [--until] [--status] [--run-id] [--pipeline] [--search]` / `analyses show ID` | stored analyses |
+| `recipes prune [--older-than-days 90] [--execute] [--json]` | prune old uncited, superseded recipe runs (§5.3); dry run by default |
+| `db grant-writer --role NAME [--password-env VAR] [--execute] [--dsn] [--owner]` | print, or apply as the owner, the writer role's grants (`de_assist/db/grants.py`) |
 | `health [--json]` | config, keys, Qdrant and the index, the read database, the store |
 
 `--param` values are JSON when they parse, else text. `--as-of` takes a timestamp (UTC when it has
 no zone) or a date, meaning the end of that UTC day. Exit statuses follow the repo
-(`de_core.cli_support`): 0 done, including `partial`, `no_answer` and `flagged` answers; 4 an
+(`de_core.cli_support`): 0 done, including `partial`, `no_answer` and `flagged` answers, and a
+reader that closed the pipe early (`| head`); 4 an
 `error` analysis, a failed recipe or indexed file, `health` not ok, a configuration error; 64 a
 usage error (bad option or param, unknown name or id, no DSN). There is no exit 1 for a failure:
 1 means "succeeded with quarantine" in this repo.
 
 Airflow: `airflow/config/dags/e1_analytics_daily.yaml` calls
 `de_assist.cli.scheduled_recipes(triggered_by="airflow")` (the same work as `recipe run
---scheduled`, returning 0 or 4) daily at 09:00 Asia/Dubai, after the P1 and P2 daily DAGs. A fixed
+--scheduled`, returning 0 or 4) daily at 09:00 Asia/Dubai, after the P1 and P2 daily DAGs; its
+second task `prune_recipe_runs` (`de_assist.cli.prune_recipe_runs(older_than_days=90,
+execute=True)`) runs after it. A fixed
 time, not their assets: the factory's asset list means all of them, so one failed load would
 stop the marts that report it. The Airflow image copies `de_assist` (base dependencies only).
 
@@ -629,7 +658,9 @@ the assist variables and the `EXTRAS=api,assist` build arg for the `inspector` s
 
 Environment (`.env.example`): `ASSIST_ENABLED`, `ASSIST_DSN`, `ASSIST_CONFIG`, `QDRANT_URL`,
 `QDRANT_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ASSIST_PROFILE` (`default` |
-`offline`).
+`offline`), `ASSIST_TOKENIZER` (`words`: never load tiktoken; otherwise one process-wide load
+attempt, remembered on failure), `ASSIST_WRITER_PASSWORD` (the writer role's password) and, in
+the Airflow compose, `AIRFLOW_ASSIST_DSN`.
 
 `configs/assist.yaml` profiles: `default` (OpenRouter LLM, OpenAI embeddings, Qdrant at
 `QDRANT_URL`) and `offline` (`HashEmbedding`, `EvidenceEchoLLM`, `RulePlanner`, Qdrant in-memory
@@ -640,9 +671,12 @@ is the sha256 of the resolved config (no secrets: keys are named by env var). `E
 reads evidence rendered as `<evidence label="D1" ...>…</evidence>` blocks followed by
 `Question: …` and answers in the §7.2 JSON shape.
 
-Write access: create a role for `ASSIST_DSN` with `USAGE, CREATE` on `assist` and `analytics` and
-`SELECT, INSERT, UPDATE, DELETE` on their tables (default privileges for tables added later),
-nothing else: [operations manual section 19.1](../guide/operations-manual.md#191-the-assist_dsn-role).
+Write access: create a role for `ASSIST_DSN` with `USAGE, CREATE` on `assist` and `analytics`,
+`SELECT, INSERT, UPDATE, DELETE` on their tables and `USAGE, SELECT, UPDATE` on their sequences
+(default privileges for tables and sequences added later), nothing else. One source:
+`de_assist/db/grants.py`, applied by `de-assist db grant-writer` and, in the Airflow compose, by
+`airflow-init` after `engine db upgrade` (the analytics tasks then write as `assist_writer`):
+[operations manual section 19.1](../guide/operations-manual.md#191-the-assist_dsn-role).
 
 ## 13. Tests and CI
 
@@ -670,6 +704,7 @@ ASSIST-01 so parallel PRs never edit the same lines.
 | ASSIST-06 Workflow, store, API | 2 | `graph/`, `db/`, `api.py`, the mount in `de_core/inspect/api.py`, `tests/assist/graph/`, `tests/assist/api/` |
 | ASSIST-07 Inspector pages | 3 | `inspector/src/pages/assist/`, nav entries, Run report panel, `inspector/src/api/assist.ts` |
 | ASSIST-08 Running it | 3 | `cli.py` (full), `docker-compose.assist.yml`, the DAG yaml, Makefile targets, CI `assist` job, `docs/guide/assist-user-guide.md`, operations manual section |
+| ASSIST-09 Fixes | 4 | known issues A4, A5, A6, A8, A10: migration 0007, `analytics/marts.py` pruning, `db/grants.py`, the tokenizer loader, `de_core/cli_support.py`, the Airflow compose init step, `VITE_REPO_URL`, client tests, captured fixtures |
 
 ## 15. What came from policy-intel
 

@@ -135,7 +135,8 @@ def test_analytics_dag_runs_the_scheduled_recipes_after_the_daily_loads(
 ) -> None:
     dag = dags["e1_analytics_daily"]
     assert type(dag.timetable).__name__ == "CronDataIntervalTimetable"
-    assert {t.task_id for t in dag.tasks} == {"scheduled_recipes"}  # no assets to publish
+    # no assets to publish
+    assert {t.task_id for t in dag.tasks} == {"scheduled_recipes", "prune_recipe_runs"}
     task = dag.get_task("scheduled_recipes")
     assert task.op_kwargs == {
         "dotted": "de_assist.cli.scheduled_recipes",
@@ -143,6 +144,14 @@ def test_analytics_dag_runs_the_scheduled_recipes_after_the_daily_loads(
     }
     assert task.retries == 3 and task.owner == "hifzan"
     assert task.execution_timeout is not None
+    prune = dag.get_task("prune_recipe_runs")
+    assert prune.op_kwargs == {
+        "dotted": "de_assist.cli.prune_recipe_runs",
+        "params": {"older_than_days": 90, "execute": True},
+    }
+    # A5: pruning runs after the recipes, and only when they succeeded
+    assert prune.upstream_task_ids == {"scheduled_recipes"}
+    assert str(prune.trigger_rule) in ("all_success", "TriggerRule.ALL_SUCCESS")
     assert {"assist", "analytics"} <= set(dag.tags)
 
 

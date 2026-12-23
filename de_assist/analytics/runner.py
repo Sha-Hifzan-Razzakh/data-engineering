@@ -7,7 +7,8 @@ query executor); the run record and the mart rows are written through ``write_ds
 The fingerprint decides reuse: sha256 over the recipe name and version, the canonical params,
 and for each input its ``data_as_of``, ``sql_sha256`` and a hash of its rows. When a succeeded
 run with the same fingerprint exists, its stored rows are returned and nothing is written, so
-re-running on unchanged data costs one read of the inputs.
+re-running on unchanged data costs one read of the inputs; the reused run records the check
+(``last_checked_at``, ``reuse_count``) so the schedule counts it.
 
 ``data_as_of`` of a run is the oldest ``data_as_of`` among its inputs (the result is only as
 fresh as its stalest input). Inputs whose ``data_as_of`` is unknown (an empty or missing source)
@@ -172,7 +173,9 @@ def run_recipe(
         if reuse:
             prev = marts.succeeded_with_fingerprint(conn, name, fp)
             if prev is not None:
-                return _reused(conn, r.spec, prev, row_cap)
+                out_reused = _reused(conn, r.spec, prev, row_cap)
+                _record_check(conn, int(prev["recipe_run_id"]), started)
+                return out_reused
 
         row = conn.execute(
             "INSERT INTO assist.recipe_run (recipe, version, params, params_hash, fingerprint,"
@@ -268,6 +271,21 @@ def _mark_failed(
         log.exception("could not mark recipe run %s failed", recipe_run_id)
 
 
+def _record_check(conn: psycopg.Connection[Any], recipe_run_id: int, checked_at: datetime) -> None:
+    """Stamp the reused run with this check (its own short transaction).
+
+    Best effort: the reused rows are already read and correct, so a failed update (a lock
+    timeout, a role without UPDATE) is logged and the reuse still returns. The cost is only
+    that the schedule sees the recipe as due again, as it did before migration 0007.
+    """
+    try:
+        conn.commit()  # end the read; the stamp is a transaction of its own
+        with conn.transaction():
+            marts.mark_reused(conn, recipe_run_id, checked_at)
+    except psycopg.Error:
+        log.warning("could not record the reuse of recipe run %s", recipe_run_id, exc_info=True)
+
+
 def _reused(
     conn: psycopg.Connection[Any], spec: RecipeSpec, run: Mapping[str, Any], row_cap: int
 ) -> MartResult:
@@ -333,9 +351,20 @@ class ScheduledOutcome:
     error: str | None = None
 
 
-def due(schedule: str, last_started_at: datetime | None, now: datetime) -> bool:
-    """A scheduled recipe is due when its last succeeded run is older than the schedule allows."""
-    return last_started_at is None or last_started_at <= now - DUE_AFTER[schedule]
+def due(
+    schedule: str,
+    last_started_at: datetime | None,
+    now: datetime,
+    last_checked_at: datetime | None = None,
+) -> bool:
+    """A scheduled recipe is due when its last succeeded run is older than the schedule allows.
+
+    "Older" counts from the later of the run's start and its last check: a call that found the
+    inputs unchanged and reused the run (``last_checked_at``) is as good as a fresh run, so the
+    recipe is not due again until its period has passed since then.
+    """
+    known = [t for t in (last_started_at, last_checked_at) if t is not None]
+    return not known or max(known) <= now - DUE_AFTER[schedule]
 
 
 def run_scheduled(
@@ -349,8 +378,9 @@ def run_scheduled(
     """Run every scheduled recipe that is due, with its default params.
 
     A failing recipe does not stop the others; its outcome carries the error and the caller (the
-    CLI, the DAG) decides the exit status. A reused result writes nothing, so on unchanged data
-    the recipe stays due and the next call reads its inputs again (cheap) until the data moves.
+    CLI, the DAG) decides the exit status. A reused result writes no new run; the reused run's
+    ``last_checked_at`` is stamped instead, so on unchanged data the recipe is not due again for
+    its period (before migration 0007 it stayed due and every call read its inputs again).
     """
     at = now if now is not None else datetime.now(UTC)
     out: list[ScheduledOutcome] = []
@@ -361,7 +391,9 @@ def run_scheduled(
         p = r.parse_params({})
         with _connect(write_dsn) as conn:
             last = marts.latest_run(conn, r.name, params_hash(p))
-        if last is not None and not due(schedule, last["started_at"], at):
+        if last is not None and not due(
+            schedule, last["started_at"], at, last.get("last_checked_at")
+        ):
             out.append(ScheduledOutcome(r.name, "not_due", int(last["recipe_run_id"])))
             continue
         try:

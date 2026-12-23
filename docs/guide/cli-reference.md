@@ -90,6 +90,8 @@ layer, not from the engine, and errors that are not a return code exit 4:
 | 4 | A configuration error (an invalid `pipeline.yaml`, an unknown entity, a missing prerequisite such as `config apply`) or any other uncaught error. It prints one line (`configuration error: ...`, `error: OperationalError: ...` or `<command> failed: ...`); set `DE_DEBUG=1` for the full traceback. A run that was open is closed with return code 4 |
 
 A shell script can branch on the exit status alone: 0-4 are return codes, 64 is a usage error.
+A reader that stops early (`engine ... | head`, also `de-inspect` and `de-assist`) is not an
+error: the command stops writing and exits 0 quietly.
 Airflow tasks call the Python functions directly and get the return code as a value.
 
 ## Command map

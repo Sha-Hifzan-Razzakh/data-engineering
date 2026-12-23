@@ -8,6 +8,8 @@
     de-assist recipe run run_reliability_daily --param days=14
     de-assist recipe run --scheduled        # what the e1_analytics_daily DAG runs
     de-assist analyses list --since 2026-12-18
+    de-assist recipes prune --older-than-days 90 --execute
+    de-assist db grant-writer --role assist_writer --password-env ASSIST_WRITER_PASSWORD --execute
 
 Settings come from the environment (``de_assist.settings``): ``ASSIST_PROFILE``,
 ``ASSIST_CONFIG``, ``ASSIST_DSN`` (writes ``assist.*`` and ``analytics.*``), ``INSPECT_DSN``
@@ -44,6 +46,7 @@ from de_core.cli_support import ReturnCodeGroup
 from de_core.errors import CommandUsageError, ConfigError, ReturnCode
 
 if TYPE_CHECKING:
+    from de_assist.analytics.marts import PruneReport
     from de_assist.analytics.runner import ScheduledOutcome
     from de_assist.config import AssistConfig
     from de_assist.data.executor import CatalogQueryRunner
@@ -64,10 +67,12 @@ recipe_app = typer.Typer(help="Run analytics recipes into their marts", no_args_
 analyses_app = typer.Typer(
     help="Stored analyses: every answer with its evidence", no_args_is_help=True
 )
+db_app = typer.Typer(help="Database setup for the Assist writer role", no_args_is_help=True)
 app.add_typer(queries_app, name="queries")
 app.add_typer(recipes_app, name="recipes")
 app.add_typer(recipe_app, name="recipe")
 app.add_typer(analyses_app, name="analyses")
+app.add_typer(db_app, name="db")
 
 #: Statuses of an answer that are a finished command (exit 0); ``error`` exits 4.
 DONE_STATUSES = frozenset({"answered", "partial", "no_answer", "flagged"})
@@ -686,6 +691,79 @@ def recipes_list(
     )
 
 
+@recipes_app.command("prune")
+def recipes_prune(
+    ctx: typer.Context,
+    older_than_days: Annotated[
+        int,
+        typer.Option(min=1, help="prune runs that started more than this many days ago"),
+    ] = 90,
+    execute: Annotated[
+        bool, typer.Option("--execute", help="delete; without it, only report (a dry run)")
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """Delete old recipe runs and their mart rows: those no analysis cites and that are not the
+    latest result of their recipe and params. A dry run unless --execute."""
+    report = prune_runs_now(_write_dsn(_options(ctx).settings()), older_than_days, execute)
+    if as_json:
+        _json(report)
+        return
+    verb = "deleted" if report.execute else "would delete (dry run, add --execute)"
+    typer.echo(
+        f"runs started before {report.cutoff.isoformat()}: {verb} {report.runs} recipe runs,"
+        f" {report.mart_rows} mart rows"
+    )
+    if report.recipes:
+        typer.echo("")
+        typer.echo(
+            table(
+                ("recipe", "runs", "failed", "mart_rows"),
+                [(n, r.runs, r.failed, r.mart_rows) for n, r in report.recipes.items()],
+            )
+        )
+
+
+def prune_runs_now(write_dsn: str, older_than_days: int, execute: bool) -> PruneReport:
+    """``marts.prune_runs`` over ``write_dsn`` with the cutoff measured from now; commits when
+    ``execute``. Returns the :class:`~de_assist.analytics.marts.PruneReport`."""
+    from de_assist.analytics import marts
+    from de_assist.analytics.runner import _connect
+
+    with _connect(write_dsn) as conn:
+        report = marts.prune_runs(
+            conn, older_than=timedelta(days=older_than_days), now=datetime.now(UTC), execute=execute
+        )
+        if execute:
+            conn.commit()
+        else:
+            conn.rollback()
+    log.info(
+        "prune recipe runs before %s: %s runs, %s mart rows (%s)",
+        report.cutoff.isoformat(),
+        report.runs,
+        report.mart_rows,
+        "deleted" if execute else "dry run",
+    )
+    return report
+
+
+def prune_recipe_runs(older_than_days: int = 90, execute: bool = True) -> int:
+    """Task callable of ``e1_analytics_daily`` after the scheduled recipes: prune old runs.
+
+    Returns 0 (done, also when nothing was old enough); a database error raises, so Airflow
+    retries. Writes through ``ASSIST_DSN`` (else ``E1BANK_DSN``), which needs DELETE on
+    ``assist.recipe_run`` (``de-assist db grant-writer`` gives it).
+    """
+    from de_assist.settings import AssistSettings
+
+    settings = AssistSettings.from_env()
+    if not settings.write_dsn:
+        raise ValueError("set ASSIST_DSN (or E1BANK_DSN) to prune recipe runs")
+    prune_runs_now(settings.write_dsn, int(older_than_days), bool(execute))
+    return int(ReturnCode.SUCCESS)
+
+
 @recipe_app.command("run")
 def recipe_run(
     ctx: typer.Context,
@@ -902,6 +980,80 @@ def analyses_show(
         _json(result)
     else:
         typer.echo(render_analysis(result))
+
+
+# --------------------------------------------------------------------------- db
+@db_app.command("grant-writer")
+def db_grant_writer(
+    role: Annotated[
+        str, typer.Option(help="the role ASSIST_DSN connects as (created when missing)")
+    ] = "assist_writer",
+    password_env: Annotated[
+        str | None,
+        typer.Option(
+            help="environment variable holding the role's password (set on the role; never"
+            " printed). Needed when the role does not exist yet"
+        ),
+    ] = None,
+    execute: Annotated[
+        bool, typer.Option("--execute", help="apply; without it, print the SQL")
+    ] = False,
+    dsn: Annotated[
+        str | None,
+        typer.Option(help="the database owner (the role that runs migrations); default E1BANK_DSN"),
+    ] = None,
+    owner: Annotated[
+        str | None,
+        typer.Option(
+            help="role whose future tables get the default privileges (default: the DSN's user)"
+        ),
+    ] = None,
+) -> None:
+    """Give a role write access to assist.* and analytics.* and nothing else (ops manual 19.1).
+
+    Prints the SQL; with --execute it connects as the owner, creates the LOGIN role when missing
+    (password from --password-env), sets the password when given, and applies the grants.
+    Idempotent: run it after every migration.
+    """
+    import os
+
+    from psycopg.conninfo import conninfo_to_dict
+
+    from de_assist.db.grants import GrantError, apply_writer_grants, ident, render
+
+    target = dsn or os.environ.get("E1BANK_DSN") or ""
+    password: str | None = None
+    if password_env and execute:  # printing needs no password, only its variable's name
+        password = os.environ.get(password_env)
+        if not password:
+            raise CommandUsageError(f"--password-env {password_env}: that variable is not set")
+    try:
+        ident(role, "role")
+        if not execute:
+            info = conninfo_to_dict(target) if target else {}
+            database = str(info.get("dbname") or "e1bank")
+            who = owner or str(info.get("user") or "e1bank")
+            if password_env:
+                typer.echo(
+                    f"-- when {role} does not exist: CREATE ROLE {role} LOGIN PASSWORD"
+                    f" <value of ${password_env}>;"
+                )
+            typer.echo(render(role, database=database, owner=who), nl=False)
+            return
+        if not target:
+            raise CommandUsageError("set E1BANK_DSN or pass --dsn: the database owner connects")
+        import psycopg
+
+        with psycopg.connect(target, application_name="de_assist.grants") as conn:
+            result = apply_writer_grants(conn, role, password=password, owner=owner)
+    except GrantError as exc:
+        raise CommandUsageError(str(exc)) from exc
+    created = "created, " if result.created else ""
+    pw = "password set, " if result.password_set else ""
+    typer.echo(
+        f"role {result.role}: {created}{pw}granted write on assist and analytics"
+        f" in {result.database} (default privileges for tables {result.owner} creates)"
+    )
 
 
 # --------------------------------------------------------------------------- health

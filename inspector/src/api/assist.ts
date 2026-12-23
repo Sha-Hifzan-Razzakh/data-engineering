@@ -381,6 +381,10 @@ export interface RecipeRun {
   inputs: Record<string, RecipeInput>;
   rows_written: number | null;
   error: string | null;
+  /** When a later call found the inputs unchanged and reused this run (null: never); the schedule counts from the later of this and started_at. */
+  last_checked_at: string | null;
+  /** How many calls reused this run instead of computing again. */
+  reuse_count: number;
 }
 
 export interface Recipe {

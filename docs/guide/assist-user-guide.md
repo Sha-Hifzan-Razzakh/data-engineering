@@ -124,7 +124,7 @@ Without it the engine and the Inspector work as before; `de-assist` and `/api/v1
 
 ### 3.2 The database
 
-Migrations 0005 and 0006 create the `assist` schema (conversations, messages, analyses and their
+Migrations 0005 to 0007 create the `assist` schema (conversations, messages, analyses and their
 sources, recipe runs) and the `analytics` schema (one mart per recipe). Bring the warehouse to
 the head:
 
@@ -137,8 +137,10 @@ Assist uses two connections:
 - **`INSPECT_DSN`** (else `E1BANK_DSN`) for every read: the Inspector's read-only DSN. Queries
   run inside `READ ONLY` transactions even when the role could write.
 - **`ASSIST_DSN`** (else `E1BANK_DSN`) for the analysis store and the recipe marts. In production
-  this is a role that may write only `assist.*` and `analytics.*`; the GRANTs are in the
-  [operations manual](operations-manual.md#191-the-assist_dsn-role).
+  this is a role that may write only `assist.*` and `analytics.*`:
+  `de-assist db grant-writer --role assist_writer --password-env ASSIST_WRITER_PASSWORD --execute`
+  creates and grants it (the SQL is in the
+  [operations manual](operations-manual.md#191-the-assist_dsn-role)).
 
 ### 3.3 Profiles
 
@@ -151,7 +153,7 @@ picks one.
 | Planner | LLM planner, rule planner as fallback | Rule planner (keywords to steps) |
 | Embeddings | OpenAI `text-embedding-3-small`, 1536 dims (`OPENAI_API_KEY`), cached on disk in `~/.cache/de_assist` | `HashEmbedding`, 256 dims, deterministic |
 | Qdrant | A server at `QDRANT_URL` | In memory, in the process (`--qdrant-path DIR` keeps it on disk) |
-| Token counting | tiktoken | Word estimate (no download) |
+| Token counting | tiktoken (one download attempt per process; `ASSIST_TOKENIZER=words` skips it) | Word estimate (no download) |
 | Use it for | Real answers | Tests, CI, demos, trying it without keys |
 
 The offline profile needs no key and no network, and runs the same workflow, checks and store.
@@ -176,10 +178,20 @@ key) is stored on every analysis.
 | `OPENROUTER_API_KEY` | none | The LLM (default profile) |
 | `OPENAI_API_KEY` | none | Document and question embeddings (default profile) |
 | `INSPECT_API_KEY` | none | When set, every `/api/...` call, assist included, needs `X-API-Key` |
+| `ASSIST_TOKENIZER` | unset | `words`: never load tiktoken; tokens are counted and documents chunked by a word estimate (an index chunked this way is a different collection) |
+| `ASSIST_WRITER_PASSWORD` | `assist_writer` in `.env.example` | Password `de-assist db grant-writer --password-env ASSIST_WRITER_PASSWORD` sets on the writer role; the Airflow compose logs in with it |
 | `DE_DEBUG` | unset | `1` prints tracebacks from `de-assist` |
 
 `de-assist` takes three root options that override the environment for one call: `--profile`,
 `--config` and `--qdrant-path`.
+
+**tiktoken.** Where token counts matter (the default profile's chunking, and usage estimates
+when a model reports none) Assist uses tiktoken's `cl100k_base`, which tiktoken downloads on
+first use. The process tries that once: when the download is refused it logs
+`tiktoken unavailable (...): estimating tokens from words for the rest of this process` and uses
+the word estimate from then on, without trying again. On a host without network access set
+`ASSIST_TOKENIZER=words` to skip it from the start; chunking by words gives a different index
+fingerprint, so the default profile then fills its own collection.
 
 ### 3.5 Qdrant
 
@@ -476,14 +488,18 @@ run_reliability_daily v1: recipe run 2 (reused, inputs unchanged), 9 rows in ana
 
 **Reuse.** A run's fingerprint is the sha256 of the recipe name and version, its params, and for
 each input the `data_as_of`, the SQL hash and a hash of its rows. A succeeded run with the same
-fingerprint is returned as is ("reused") and nothing is written. `--no-reuse` computes and writes
-a new run anyway. Each run is an `assist.recipe_run` row (status `running`, `succeeded` or
-`failed`, `triggered_by` one of `cli`, `airflow`, `ui`, `api`, `agent`, its inputs with their
-time stamps and hashes, `rows_written`, `error`).
+fingerprint is returned as is ("reused"): no new run and no mart rows, but the reused run records
+the check (`last_checked_at`, the time the inputs were found unchanged, and `reuse_count` + 1).
+`--no-reuse` computes and writes a new run anyway. Each run is an `assist.recipe_run` row
+(status `running`, `succeeded` or `failed`, `triggered_by` one of `cli`, `airflow`, `ui`, `api`,
+`agent`, its inputs with their time stamps and hashes, `rows_written`, `error`,
+`last_checked_at`, `reuse_count`).
 
 **Scheduled.** `de-assist recipe run --scheduled` runs, with default params, every recipe whose
 schedule is due: a `daily` recipe with no succeeded run (default params) in the last 20 hours, a
-`weekly` one in the last 6.5 days. A failing recipe does not stop the others.
+`weekly` one in the last 6.5 days. The time counts from the later of the run's start and its
+last check, so a recipe reused on unchanged data is not due again until its period has passed
+since that check. A failing recipe does not stop the others.
 
 ```console
 $ de-assist recipe run --scheduled
@@ -504,13 +520,35 @@ Outcomes: `ran`, `reused`, `not_due` (the id is the last succeeded run) or `fail
 
 **Airflow.** `airflow/config/dags/e1_analytics_daily.yaml` runs the same thing daily at 09:00
 Asia/Dubai, after the P1 chain (Berka replay 01:00, then `e1_gold_daily`) and the P2 daily loads
-(CFPB 06:00, DLD 07:00). Its one task calls `de_assist.cli.scheduled_recipes(triggered_by="airflow")`,
+(CFPB 06:00, DLD 07:00). Its first task calls `de_assist.cli.scheduled_recipes(triggered_by="airflow")`,
 which returns 0, or 4 when a recipe failed: the task retries (3 times, doubling from 2 minutes),
-and since the recipes that succeeded are no longer due, a retry runs only the failed ones.
+and since the recipes that succeeded are no longer due, a retry runs only the failed ones. When
+it succeeded, the second task, `prune_recipe_runs`, deletes old runs (below).
 Failures alert through `E1_ALERT_WEBHOOK`; a run not done 3 hours after it was queued alerts too.
 It runs at a fixed time rather than on the loads' assets so that a failed load still reaches the
 reliability marts the same day. The Airflow image holds `de_assist` (the recipes need only the
-base dependencies); in compose the task reads and writes the `postgres` service.
+base dependencies); in compose the tasks read the `postgres` service and write it as
+`assist_writer`, the role `airflow-init` creates (operations manual 19.1).
+
+**Pruning.** Marts are append-only, so old runs pile up. `de-assist recipes prune` removes recipe
+runs that started more than `--older-than-days` (default 90) days ago, that no stored analysis
+cites, and that are not the newest succeeded run of their recipe and params; failed runs that
+old go too. Their mart rows go with them. Without `--execute` it is a dry run that reports what
+it would delete per recipe:
+
+```console
+$ de-assist recipes prune --older-than-days 90
+runs started before 2026-09-24T09:10:16.808945+00:00: would delete (dry run, add --execute) 2 recipe runs, 9 mart rows
+
+recipe                | runs | failed | mart_rows
+----------------------+------+--------+----------
+run_reliability_daily | 2    | 1      | 9
+$ de-assist recipes prune --older-than-days 90 --execute
+runs started before 2026-09-24T09:10:17.404549+00:00: deleted 2 recipe runs, 9 mart rows
+...
+```
+
+A run an analysis cites always stays: the analysis names the run its M rows came from.
 
 ---
 
@@ -562,8 +600,8 @@ With `ASSIST_ENABLED=true` the Inspector app shows a nav group **Assist** (the a
 | Analyses | `/analyses` | Every stored analysis, newest first, filtered by text, status, pipeline, run and date range; a row opens its report |
 | Analysis | `/analyses/:id` | One analysis: answer, sources, the plan, the checks (each figure and where it was found), the trace stages and usage. **Re-run** asks the same plan again now; **Compare** opens the diff with a re-run |
 | Compare analyses | `/analyses/:id/compare/:other` | Two analyses side by side: answer and status changes, each source matched by kind, name and params (without the moving window), its as-of then and now, and added, removed and changed rows with the changed cells highlighted |
-| Analytics | `/analytics` | The recipe catalog with each recipe's last run, schedule and freshness |
-| Recipe | `/analytics/:recipe` | A params form and **Run** button, the run history, and the mart rows of the chosen run (pick by `analysed_at`) with a chart |
+| Analytics | `/analytics` | The recipe catalog with each recipe's last run, schedule and freshness (counted from the run or its last check, as the schedule does: `fresh · checked 2.0 h ago` when a later call reused it) |
+| Recipe | `/analytics/:recipe` | A params form and **Run** button, the run history (with how often each run was reused and when its inputs were last checked), and the mart rows of the chosen run (pick by `analysed_at`) with a chart |
 | Raw numbers | `/analytics/queries` | The named query catalog: pick a query, fill its params, run it for the unprocessed rows and their as-of stamps (no planner, no model) |
 | Run report panel | `/runs/:run_id` | "Analyses citing this run": every analysis whose sources include the run (`GET /analyses?run_id=`) |
 
@@ -583,6 +621,11 @@ With `ASSIST_ENABLED=true` the Inspector app shows a nav group **Assist** (the a
 
 When assist could not start (a missing key, Qdrant down), the rest of the Inspector keeps working
 and the assist pages show the 503 `UNAVAILABLE` message with its reason.
+
+S passages link to the file at the commit it was indexed from, on
+`https://github.com/Sha-Hifzan-Razzakh/data-engineering`. A fork or a mirror sets its own at
+build time: `VITE_REPO_URL=https://git.example/org/repo npm run build`, or
+`--build-arg VITE_REPO_URL=...` for `inspector/Dockerfile`.
 
 ---
 
@@ -625,6 +668,8 @@ behaviour. There is no git in the image, so chunks indexed there have no `commit
 | `de-assist recipes list [--json]` | The recipe catalog: version, schedule, mart, inputs |
 | `de-assist recipe run NAME [--param k=v]... [--no-reuse] [--json]` | Run or reuse one recipe; prints the mart rows of that run |
 | `de-assist recipe run --scheduled [--triggered-by airflow\|cli] [--json]` | Every due scheduled recipe, default params |
+| `de-assist recipes prune [--older-than-days N] [--execute] [--json]` | Old recipe runs no analysis cites and that are not the latest result (default 90 days); a dry run unless `--execute` |
+| `de-assist db grant-writer [--role NAME] [--password-env VAR] [--execute] [--dsn DSN] [--owner ROLE]` | Print, or apply as the database owner, the grants that let a role write `assist` and `analytics` only (creates the role when missing) |
 | `de-assist analyses list [--since T] [--until T] [--status S] [--run-id N] [--pipeline ID] [--search TEXT] [--page N] [--page-size N] [--json]` | Stored analyses, newest first |
 | `de-assist analyses show ID [--json]` | One analysis (`--json`: with its trace) |
 | `de-assist health [--json]` | Config, keys, Qdrant and the index, the read database, the store |
@@ -642,7 +687,8 @@ human tables cut long cells (`…`) and show a missing value as `-`.
 | 64 | Usage error: a bad option or `--param`, an unknown query, recipe, analysis or conversation id, params a query or recipe refuses, no `INSPECT_DSN` / `ASSIST_DSN` |
 
 There is no exit 1 for a failed answer: in this repo 1 means "succeeded with quarantined rows",
-so a failure is 4, as for every other command.
+so a failure is 4, as for every other command. Piping into a reader that stops early
+(`de-assist queries list | head`) ends quietly with 0.
 
 **Make targets**:
 
@@ -723,8 +769,10 @@ The interactive OpenAPI page at `/docs` lists every route and body.
 | `error: set INSPECT_DSN (or E1BANK_DSN): ...` / `set ASSIST_DSN ...` (exit 64) | No database for reads or writes | Export the DSN (section 3.2) |
 | `configuration error: provider 'openai' needs the environment variable OPENAI_API_KEY` (exit 4) | Default profile without its keys | Set `OPENAI_API_KEY` and `OPENROUTER_API_KEY`, or use `--profile offline` |
 | `configuration error: ASSIST_PROFILE must be one of default, offline` | A typo in the environment | Fix `ASSIST_PROFILE` |
-| `health`: `store not migrated`; `ask` fails with `relation "assist.analysis" does not exist` | Migrations 0005/0006 not applied | `engine db upgrade --dsn ...` |
-| `permission denied for schema assist` / `for table analysis` | The `ASSIST_DSN` role lacks its GRANTs, or a table was created after them without default privileges | [Operations manual 19.1](operations-manual.md#191-the-assist_dsn-role) |
+| `health`: `store not migrated`; `ask` fails with `relation "assist.analysis" does not exist` (or `column "last_checked_at" does not exist`) | Migrations 0005 to 0007 not applied | `engine db upgrade --dsn ...` |
+| `permission denied for schema assist` / `for table analysis` | The `ASSIST_DSN` role lacks its GRANTs, or a table was created after them without default privileges | `de-assist db grant-writer --role ... --execute` as the owner ([operations manual 19.1](operations-manual.md#191-the-assist_dsn-role)) |
+| `could not record the reuse of recipe run N` in the log | The role may not `UPDATE assist.recipe_run` | The reuse still answers; grant the writer role (row above), or the recipe stays due |
+| `tiktoken unavailable (...): estimating tokens from words` | tiktoken could not download its encoding (no network) | Harmless: tried once per process. `ASSIST_TOKENIZER=words` skips it |
 | Answers never cite an `S` source; `health` shows `exists=False` or `chunks=0` | The docs are not indexed in this Qdrant (offline in memory: the index ended with the last command) | `de-assist index`; offline, pass the same `--qdrant-path` to `index` and `ask` |
 | `qdrant status=error ... All connection attempts failed` | Qdrant not running or `QDRANT_URL` wrong | Start it (section 3.5), check the URL |
 | `Storage folder ... is already accessed by another instance of Qdrant client` | Two processes opened the same `--qdrant-path` | Run one at a time, or use a server |
@@ -737,6 +785,5 @@ The interactive OpenAPI page at `/docs` lists every route and body.
 | `<recipe>: inputs [...] were truncated at their row limit` (exit 4) | An input query had more than 50,000 rows | Narrow the recipe's params (`days`, `since`, `quarters`) |
 | `recipe run --scheduled` shows `not_due` after a late load | The recipe already ran today (within 20 h) with default params | `de-assist recipe run NAME --no-reuse` refreshes it now |
 | Old analyses cite S passages that are no longer in the docs | The file changed; old versions stay inactive in Qdrant and the passage text is stored with the analysis | Expected: the stored analysis is the record of what was read |
-| `error: BrokenPipeError` when piping into `head` | The reader closed the pipe early | Harmless; use `--json` with `jq` or redirect to a file |
 
 More in [troubleshooting](troubleshooting.md) and the [known issues](known-issues.md#still-open-assist).
