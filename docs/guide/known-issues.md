@@ -12,6 +12,7 @@ automation. **Low** is stale text or an unused setting.
 - [Fixed](#fixed)
 - [Still open: configuration accepted but not used](#still-open-configuration-accepted-but-not-used)
 - [Still open: coverage gaps](#still-open-coverage-gaps)
+- [Still open: Assist](#still-open-assist)
 
 ## Fixed
 
@@ -57,3 +58,22 @@ automation. **Low** is stale text or an unused setting.
 | G3 | P5 never sets `gold.bank_quarter.counterparty_sk` or `gold.fact_property_transaction.developer_sk`, though their DDL comments say "until P5". |
 | G4 | The catalog, contracts, masks and backups cover only the 18 P1 tables. P2–P5 PII columns (CFPB complaint narrative, DLD broker phone and email) and `gold.agg_customer_segment` are not covered. |
 | G5 | `cdc_to_silver` is missing from the consumer-lag jobs. |
+
+## Still open: Assist
+
+Found while building the CLI, the DAG and the CI job (ASSIST-08). See the
+[Assist user guide](assist-user-guide.md).
+
+| # | Issue | Where |
+|---|---|---|
+| A1 | The offline profile keeps Qdrant in memory, so an index made by one `de-assist` command is gone for the next: `de-assist ask` then finds no S evidence. Pass the same `--qdrant-path` to both (as `make assist-demo` does) or point the profile at a server. | `configs/assist.yaml` (`profiles.offline.qdrant`) |
+| A2 | `as_of` hides rows written later but cannot restore values updated in place (`ctl.run` status, watermarks, quarantine status, gold rows). A run still going at `as_of` shows its final status. Use the analysis stored at the time for "what did we know then". | `de_assist/data/catalog.py` |
+| A3 | `e1_analytics_daily` runs at 09:00 Dubai, not on the loads' assets (the factory's asset list means "all of them", so one failed load would stop the marts). A load that lands later reaches the daily marts the next day; scheduled recipes are not due again for 20 hours. | `airflow/config/dags/e1_analytics_daily.yaml`, `de_assist/analytics/runner.py` (`DUE_AFTER`) |
+| A4 | A reused recipe result writes no run, so the recipe stays due and every `--scheduled` call reads its inputs again until the data moves. Cheap today (aggregates), but the inputs are read up to 50,000 rows each. | `de_assist/analytics/runner.py` (`run_scheduled`) |
+| A5 | Marts are append-only and nothing prunes them; one run of rows per recipe per day accumulates. Pruning is a manual `DELETE` of old uncited runs ([operations manual 19.3](operations-manual.md#193-the-recipe-schedule)). | `analytics.*`, `assist.recipe_run` |
+| A6 | In the Airflow compose the analytics task writes with the database owner (`AIRFLOW_E1BANK_DSN`, else the `postgres` service), not a role limited to `assist` and `analytics`. | `docker-compose.airflow.yml` |
+| A7 | Answers on the offline profile are mechanical: the evidence-echo model restates evidence and often cites an S passage instead of the numbers. The D and M sources, checks and time stamps are real; the text is not a real answer. | `de_assist/providers/llms.py` (`EvidenceEchoLLM`) |
+| A8 | Where a model reports no usage (the offline echo model), tokens are estimated with tiktoken, which downloads its encoding file on first use; without network access each call tries the download again, then falls back to a word estimate. The default profile's chunking falls back the same way (`tiktoken unavailable: estimating tokens from words`) and, since that chunks differently, indexes into a different collection. | `de_assist/answer/usage.py`, `de_assist/ingestion/tokens.py` |
+| A9 | Chunks indexed inside the Inspector image carry no `commit_sha` (no git there); the doc version (file hash) still identifies the text. | `inspector/Dockerfile`, `de_assist/ingestion/indexer.py` (`git_head`) |
+| A10 | Piping `de-assist` (or `de-inspect`) output into `head` ends with `error: BrokenPipeError` and exit 4 once the reader closes the pipe. | `de_core/cli_support.py` |
+| A11 | The Qdrant image is pinned to the client's version (`qdrant/qdrant:v1.21.0`) in the compose overlay and the CI job; upgrading `qdrant-client` means bumping both, or the client warns about the version gap. | `docker-compose.assist.yml`, `.github/workflows/ci.yml` |

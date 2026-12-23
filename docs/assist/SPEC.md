@@ -599,21 +599,33 @@ New nav group **Assist**:
 
 ## 12. CLI, Airflow, compose, configuration
 
-`de-assist` (Typer):
+`de-assist` (Typer; root options `--profile`, `--config`, `--qdrant-path DIR` for Qdrant local
+mode on disk, so offline commands share one index):
 
 | Command | Does |
 |---|---|
-| `index [--rebuild] [--dry-run]` | index the corpus |
-| `ask "question" [--as-of T] [--no-recipe-runs] [--json]` | one analysis, printed |
-| `queries list` / `queries run NAME [--param k=v]...` | the catalog / raw numbers |
-| `recipes list` / `recipe run NAME [--param k=v]... [--no-reuse]` / `recipe run --scheduled` | recipes |
-| `analyses list [--since]` / `analyses show ID` | stored analyses |
+| `index [PATHS]... [--rebuild] [--dry-run] [--json]` | index the corpus (or the given files) |
+| `ask "question" [--as-of T] [--no-recipe-runs] [--conversation ID] [--json]` | one analysis, printed with each source's label and time stamps |
+| `queries list` / `queries run NAME [--param k=v]... [--json]` | the catalog / raw numbers |
+| `recipes list` / `recipe run NAME [--param k=v]... [--no-reuse]` / `recipe run --scheduled [--triggered-by airflow\|cli]` | recipes |
+| `analyses list [--since] [--until] [--status] [--run-id] [--pipeline] [--search]` / `analyses show ID` | stored analyses |
+| `health [--json]` | config, keys, Qdrant and the index, the read database, the store |
 
-Airflow: `airflow/config/dags/e1_analytics_daily.yaml` runs `recipe run --scheduled`
-(`triggered_by="airflow"`) after the P1 and P2 daily DAGs.
+`--param` values are JSON when they parse, else text. `--as-of` takes a timestamp (UTC when it has
+no zone) or a date, meaning the end of that UTC day. Exit statuses follow the repo
+(`de_core.cli_support`): 0 done, including `partial`, `no_answer` and `flagged` answers; 4 an
+`error` analysis, a failed recipe or indexed file, `health` not ok, a configuration error; 64 a
+usage error (bad option or param, unknown name or id, no DSN). There is no exit 1 for a failure:
+1 means "succeeded with quarantine" in this repo.
+
+Airflow: `airflow/config/dags/e1_analytics_daily.yaml` calls
+`de_assist.cli.scheduled_recipes(triggered_by="airflow")` (the same work as `recipe run
+--scheduled`, returning 0 or 4) daily at 09:00 Asia/Dubai, after the P1 and P2 daily DAGs. A fixed
+time, not their assets: the factory's asset list means all of them, so one failed load would
+stop the marts that report it. The Airflow image copies `de_assist` (base dependencies only).
 
 Compose: `docker-compose.assist.yml` overlay adds `qdrant` (port 6333, volume `qdrantdata`) and
-the assist variables for the `inspector` service.
+the assist variables and the `EXTRAS=api,assist` build arg for the `inspector` service.
 
 Environment (`.env.example`): `ASSIST_ENABLED`, `ASSIST_DSN`, `ASSIST_CONFIG`, `QDRANT_URL`,
 `QDRANT_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ASSIST_PROFILE` (`default` |
@@ -629,8 +641,8 @@ reads evidence rendered as `<evidence label="D1" ...>…</evidence>` blocks foll
 `Question: …` and answers in the §7.2 JSON shape.
 
 Write access: create a role for `ASSIST_DSN` with `USAGE, CREATE` on `assist` and `analytics` and
-`SELECT, INSERT, UPDATE` on their tables, nothing else (the operations manual gets the GRANTs in
-ASSIST-08).
+`SELECT, INSERT, UPDATE, DELETE` on their tables (default privileges for tables added later),
+nothing else: [operations manual section 19.1](../guide/operations-manual.md#191-the-assist_dsn-role).
 
 ## 13. Tests and CI
 

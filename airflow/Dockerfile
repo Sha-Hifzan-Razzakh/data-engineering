@@ -18,8 +18,9 @@ RUN pip install --no-cache-dir \
       apache-airflow-providers-http \
       --constraint "${CONSTRAINTS_URL}"
 
-# The shared library and epic code, importable from DAGs as de_core and e1, plus the files the
-# task callables resolve next to the package (Path(__file__).parents[2] and find_repo_root):
+# The shared library and epic code, importable from DAGs as de_core, e1 and de_assist (the
+# e1_analytics_daily recipes need only the base dependencies, not the assist extra), plus the
+# files the task callables resolve next to the package (Path(__file__).parents[2] and find_repo_root):
 # pipeline configs in specs/, gold and fx SQL in sql/, and the Alembic migrations so
 # `engine db upgrade` works from a container. The editable install keeps de_core and e1 under
 # /opt/repo, so those lookups land on these copies and not on site-packages. The DLD landing
@@ -31,6 +32,7 @@ WORKDIR /opt/repo
 COPY --chown=airflow:root pyproject.toml alembic.ini ./
 COPY --chown=airflow:root de_core ./de_core
 COPY --chown=airflow:root e1 ./e1
+COPY --chown=airflow:root de_assist ./de_assist
 COPY --chown=airflow:root specs ./specs
 COPY --chown=airflow:root sql ./sql
 COPY --chown=airflow:root migrations ./migrations

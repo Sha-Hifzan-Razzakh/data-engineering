@@ -1,0 +1,37 @@
+# Assist (docs/guide/assist-user-guide.md): Qdrant for the document index, and the Inspector built
+# with the assist extra and serving /api/v1/assist. Use with the base and Inspector files:
+#   docker compose -f docker-compose.yml -f docker-compose.inspector.yml -f docker-compose.assist.yml up -d --build qdrant inspector
+# then index the docs once (and again after they change):
+#   docker compose -f docker-compose.yml -f docker-compose.inspector.yml -f docker-compose.assist.yml exec inspector de-assist index
+# The default profile needs OPENROUTER_API_KEY and OPENAI_API_KEY (from .env). ASSIST_DSN should be
+# a role that may write only assist.* and analytics.* (operations manual, "Assist"); the default
+# uses the local e1bank owner.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    ports: ["6333:6333"]
+    volumes: ["qdrantdata:/qdrant/storage"]
+
+  inspector:
+    build:
+      args:
+        EXTRAS: api,assist
+    image: e1-inspector:assist
+    environment:
+      ASSIST_ENABLED: "true"
+      ASSIST_DSN: ${ASSIST_DSN:-postgresql://${E1BANK_USER:-e1bank}:${E1BANK_PASSWORD:-e1bank}@postgres:5432/${E1BANK_DB:-e1bank}}
+      ASSIST_PROFILE: ${ASSIST_PROFILE:-default}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      # document embeddings cached across rebuilds, so re-indexing never pays twice
+      - assistcache:/home/inspector/.cache/de_assist
+    depends_on:
+      qdrant:
+        condition: service_started
+
+volumes:
+  qdrantdata:
+  assistcache:

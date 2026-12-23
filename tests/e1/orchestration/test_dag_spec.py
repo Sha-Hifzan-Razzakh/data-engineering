@@ -45,6 +45,7 @@ def test_every_repo_dag_yaml_is_valid() -> None:
         "e1_fdic_weekly",
         "e1_dld_daily",
         "e1_gold_daily",
+        "e1_analytics_daily",
     }
 
 
@@ -58,6 +59,25 @@ def test_every_task_callable_resolves() -> None:
     for spec in load_dag_specs(CONFIG_DIR):
         for task in spec.tasks:
             assert callable(resolve(task.callable))
+
+
+def test_analytics_dag_runs_after_the_p1_and_p2_daily_loads() -> None:
+    # A fixed hour, later than every daily load it summarises (in the same time zone), so a
+    # failed load still gets into the reliability marts the same day.
+    specs = {s.dag_id: s for s in load_dag_specs(CONFIG_DIR)}
+    analytics = specs["e1_analytics_daily"]
+    assert analytics.schedule and not analytics.schedule_assets
+
+    def hour(cron: str) -> int:
+        return int(cron.split()[1])
+
+    for dag_id in ("e1_berka_daily", "e1_cfpb_daily", "e1_dld_daily"):
+        loads = specs[dag_id]
+        assert loads.timezone == analytics.timezone and loads.schedule
+        assert hour(loads.schedule) < hour(analytics.schedule), dag_id
+    task = analytics.task("scheduled_recipes")
+    assert task.callable == "de_assist.cli.scheduled_recipes"
+    assert task.params == {"triggered_by": "airflow"}
 
 
 def test_defaults_applied(tmp_path: Path) -> None:

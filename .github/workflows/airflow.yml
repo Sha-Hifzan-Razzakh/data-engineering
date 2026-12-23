@@ -9,6 +9,7 @@ on:
       - ".github/workflows/airflow.yml"
       - "de_core/**"
       - "e1/**"
+      - "de_assist/**"
       # copied into the image or read by the callables
       - "specs/**"
       - "sql/**"
@@ -24,6 +25,7 @@ on:
       - "tests/airflow/**"
       - "docker-compose.airflow.yml"
       - ".github/workflows/airflow.yml"
+      - "de_assist/**"
       - "specs/**"
       - "sql/**"
       - "migrations/**"
@@ -71,6 +73,10 @@ jobs:
         run: |
           docker run --rm --entrypoint python "e1-airflow:${AIRFLOW_VERSION}" -c \
             "import airflow, de_core, airflow.providers.openlineage; print(airflow.__version__, de_core.__version__)"
+      - name: The e1_analytics_daily callable imports with the base dependencies
+        run: |
+          docker run --rm --entrypoint python "e1-airflow:${AIRFLOW_VERSION}" -c \
+            "from de_assist.cli import scheduled_recipes; from de_assist.analytics.recipe import registry; assert len(registry()) == 8; print('analytics callable ok')"
       - name: Callables find their specs, SQL and migrations in the image
         run: |
           docker run --rm -i --entrypoint python "e1-airflow:${AIRFLOW_VERSION}" - <<'PY'
