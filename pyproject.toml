@@ -62,13 +62,14 @@ azure = [
 engine = "de_core.cli:app"
 de-inspect = "de_core.inspect.cli:app"
 de-assist = "de_assist.cli:app"
+de-migrate = "de_migrate.cli:app"
 
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["de_core*", "e1*", "de_assist*"]
+include = ["de_core*", "e1*", "de_assist*", "de_migrate*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -94,6 +95,6 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 # with 3.12-only syntax (`type` statements), which mypy refuses to parse when targeting 3.11.
 # Ruff's target-version (py311) still flags 3.12-only syntax in our own code.
 python_version = "3.12"
-packages = ["de_core", "e1", "de_assist"]
+packages = ["de_core", "e1", "de_assist", "de_migrate"]
 strict = true
 ignore_missing_imports = true
