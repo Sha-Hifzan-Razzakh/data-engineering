@@ -42,7 +42,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e ".[dev,api,assist]"
-      - run: pytest --cov=de_core --cov=e1 --cov=de_assist --cov-report=term-missing
+      - run: pytest --cov=de_core --cov=e1 --cov=de_assist --cov=de_migrate --cov-report=term-missing
 
   secrets:
     runs-on: ubuntu-latest

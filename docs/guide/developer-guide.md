@@ -59,7 +59,7 @@ e1/                      Epic 1 (UAE bank) code built on de_core
   serving/               gold serving API, masking, segments
 specs/E1-uae-bank/       pipeline.yaml, quality.yaml, contract.yaml, code_map.yaml per pipeline
 sql/e1/                  gold DDL and refresh SQL (p1, p2, p5)
-migrations/versions/     Alembic revisions 0001-0004
+migrations/versions/     Alembic revisions
 airflow/                 DAG YAMLs (config/dags), factory.py, pools, Dockerfile
 spark/                   Databricks bundles e1_p3 and e1_p6
 streaming/               P4: Kafka topics, Debezium, Coinbase producer, Spark jobs, ops checks
@@ -480,13 +480,14 @@ removed, renamed or retyped, made required) needs a major version bump in
 ## 9. Adding a migration or a control table
 
 **Use Alembic** for shared, fixed tables: `ctl` core tables, `src`, `replay`. Revisions are a
-single linear chain: `0001 → 0002 → 0003 → 0004`. To add one:
+single linear chain, numbered in order. To add one, with `NNNN` the number after the newest file in
+`migrations/versions/`:
 
-1. Create `migrations/versions/0005_<name>.py` from `migrations/script.py.mako`, with
-   `revision = "0005"` and `down_revision = "0004"`.
+1. Create `migrations/versions/NNNN_<name>.py` from `migrations/script.py.mako`, with
+   `revision = "NNNN"` and `down_revision` set to the newest one before it.
 2. Write `upgrade()` and a real `downgrade()` (every revision has one, and CI tests the round
    trip).
-3. Run `engine db upgrade` then `engine db downgrade 0004` then `engine db upgrade` on a scratch
+3. Run `engine db upgrade`, `engine db downgrade <previous>` and `engine db upgrade` on a scratch
    database.
 4. Extend `tests/de_core/state/test_migrations.py` (it checks upgrade → downgrade → upgrade and
    the expected tables).
@@ -495,6 +496,53 @@ single linear chain: `0001 → 0002 → 0003 → 0004`. To add one:
 tables owned by one pipeline or one epic: bronze/silver/quarantine (from the YAML), backfill
 tables, P2/P4/P5 control tables. This keeps parallel branches from creating two Alembic heads.
 Evolve such tables additively (`ADD COLUMN IF NOT EXISTS`); never drop in code.
+
+**Renaming, retyping or dropping a silver or gold column also goes through Alembic.** The code
+that creates these tables only creates or adds, so it can never bring an existing table in line.
+Such a revision:
+
+- does nothing when the table is missing (`to_regclass(...) IS NULL`): on a new database the
+  migrations run before the pipeline creates its tables;
+- renames the constraints and indexes that carry the column's name, so migrated and new
+  databases have the same names;
+- goes in the same PR as the DDL file or `pipeline.yaml`, the catalog and the code that reads it.
+
+### 9.1 Checking a table change
+
+`de-migrate check` proves a change on throwaway copies of the demo database. It needs a Postgres
+server where it may create databases; it only creates and drops databases named `demig_*`. Declare
+what the change does, because a rename looks the same as a drop plus an add:
+
+```yaml
+# change.yaml
+request: Rename gold.dim_account.card_type to highest_card_type
+renames:
+  gold.dim_account: {card_type: highest_card_type}
+# drops: {gold.some_table: [column]}                 data that is meant to go
+# value_changes: {gold.some_table: {column: 12}}     rows that get a different value
+# rollback_restores_data: false                      the downgrade cannot bring the data back
+```
+
+```bash
+de-migrate check --change change.yaml --base origin/main \
+    --server-dsn postgresql://postgres:postgres@localhost:5432/postgres
+```
+
+| Gate | Passes when |
+|---|---|
+| 1 static | one Alembic head, no existing revision edited, no `CASCADE`, `TRUNCATE` or `DELETE` in a revision, ruff and mypy clean |
+| 2 existing database | a copy of the base database takes the migration, and an incremental P1 run and a gold rebuild return the same codes as the unchanged code |
+| 3 new database | a database built from nothing with the changed code does the same |
+| 4 same schema | 2 and 3 end with the same tables, columns, constraints, indexes, views, triggers and functions (column order is ignored) |
+| 5 data kept | only what `change.yaml` declares differs after the migration |
+| 6 contracts | generated files are current; policy and compatibility checks pass |
+| 7 rollback | the downgrade gives back the base structure and data |
+| 8 tests | the tests of the changed areas pass, each area in its own process |
+
+It exits 0 when all gates pass and 3 when one does not. `--skip-tests` leaves out gate 8, which
+takes most of the time, while you iterate; the check then ends as failed. `--out report.json`
+writes the result as JSON. The gates run P1 only: P2 to P5 are covered by their tests, and the
+Databricks tables and Debezium are not checked.
 
 Then document the table in the [control schema reference](control-schema-reference.md).
 
@@ -562,6 +610,7 @@ All workflows are in `.github/workflows/`. They run on pull requests and on push
 | `ci` / `inspector` | Node 22: `npm ci`, `npm run typecheck`, `npm run build`, and a build with `VITE_FIXTURES=1` |
 | `ci` / `inspector-e2e` | Builds the app, `de-inspect demo` on Postgres, serves it, runs `inspector/scripts/smoke.py`; validates the compose file and builds the Docker image |
 | `contracts` / `contracts` | `python -m e1.contracts.generate --check`, `python -m e1.governance.policy --check`, `python -m e1.contracts.policy`, `python -m e1.contracts.compat --base …`, and `datacontract lint` on every contract (skipped with a warning if the CLI won't install) |
+| `migrate` / `check` | `pytest --run-slow tests/de_migrate`: the migration checks on a complete and on incomplete renames (paths: `de_migrate/**`, `migrations/**`, …) |
 | `airflow` / `dag-integrity` | Airflow 3.4.1 with constraints, `airflow db migrate`, `pytest tests/airflow` (paths: `airflow/**`, `de_core/**`, `e1/**`, …) |
 | `airflow` / `compose-and-image` | Compose files validate together; the Airflow image builds and imports `de_core` |
 | `spark` / `spark-tests` | Java 17, `.[dev,spark]`, `pytest -m spark tests/e1/p3` (paths: `e1/p3/**`, `spark/**`) |
