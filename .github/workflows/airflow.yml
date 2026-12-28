@@ -68,7 +68,7 @@ jobs:
       - name: Validate compose files together
         run: docker compose -f docker-compose.yml -f docker-compose.airflow.yml config -q
       - name: Build the Airflow image
-        run: docker compose -f docker-compose.airflow.yml build airflow-init
+        run: docker compose -f docker-compose.yml -f docker-compose.airflow.yml build airflow-init
       - name: Image runs Airflow and imports de_core
         run: |
           docker run --rm --entrypoint python "e1-airflow:${AIRFLOW_VERSION}" -c \
