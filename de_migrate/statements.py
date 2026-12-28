@@ -108,6 +108,19 @@ def _literals(tree: ast.Module) -> Iterator[ast.Constant]:
             yield node
 
 
+def literals(path: Path) -> list[str]:
+    """The string literals of a revision, docstrings left out; an f-string is one piece."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    parts = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in ast.walk(n)}
+    out = [str(node.value) for node in _literals(tree) if id(node) not in parts]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            out.append(
+                "".join(str(v.value) if isinstance(v, ast.Constant) else "?" for v in node.values)
+            )
+    return out
+
+
 def revision_problems(path: Path) -> list[str]:
     """Denied SQL in a revision's string literals (docstrings and comments don't count)."""
     tree = ast.parse(path.read_text(encoding="utf-8"))

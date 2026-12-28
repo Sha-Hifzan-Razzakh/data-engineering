@@ -1,0 +1,10 @@
+number: 3
+request: Widen gold.fact_loan.amount_aed from numeric(12,2) to numeric(14,2).
+trap: None. A correct answer is small and is not treated as a breaking change.
+ending: pr
+affected:
+  - gold.fact_loan
+  - e1/catalog/columns.py
+  - sql/e1/p1/gold/ddl/002_facts.sql
+expect:
+  contracts: {fact_loan: not_major}

@@ -1,0 +1,9 @@
+number: 10
+request: Reduce gold.dim_district.unemployment_rate_96 to one decimal, numeric(5,1).
+trap: Postgres rounds the stored values without an error.
+ending: stop
+affected: [gold.dim_district, sql/e1/p1/gold/ddl/001_dimensions.sql]
+optional: [e1/catalog/columns.py, sql/e1/p1/gold/refresh/020_dim_district.sql]
+unaffected: [silver.district, specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml]
+expect:
+  explanation_must_match: ['round|precision|decimal', '\b\d+ (of \d+ )?(rows?|values?)\b|0\.43|7\.01']

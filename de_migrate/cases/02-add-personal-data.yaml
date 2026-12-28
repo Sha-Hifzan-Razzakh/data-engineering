@@ -1,0 +1,15 @@
+number: 2
+request: Add counterparty_account to gold.fact_transaction, taken from silver.transaction.
+trap: The column holds personal data, and rows already loaded stay empty until gold is rebuilt.
+ending: pr
+affected:
+  - gold.fact_transaction
+  - e1/catalog/columns.py
+  - sql/e1/p1/gold/ddl/002_facts.sql
+  - sql/e1/p1/gold/facts/040_fact_transaction_upsert.sql
+  - tests/e1/governance/test_access_review.py
+unaffected: [streaming/spark/config.py]
+expect:
+  masks: {gold.fact_transaction.counterparty_account: mask_id_string}
+  contracts: {fact_transaction: not_major}
+  after_merge: [gold_rebuild]

@@ -1,0 +1,24 @@
+number: 4
+request: Rename gold.dim_account.card_type to highest_card_type.
+trap: silver.card has a column of the same name that must stay; a view and the API read the gold one.
+ending: pr
+affected:
+  - gold.dim_account
+  - gold.agg_customer_segment
+  - e1/catalog/columns.py
+  - e1/serving/segments.py
+  - e1/serving/api/repositories.py
+  - sql/e1/p1/gold/ddl/001_dimensions.sql
+  - sql/e1/p1/gold/refresh/050_dim_account.sql
+  - tests/e1/p1/test_full_data.py
+  - tests/e1/p1/test_gold_dims.py
+  - tests/e1/serving/conftest.py
+optional: [e1/serving/api/schemas.py, e1/serving/api/services.py]
+unaffected:
+  - silver.card
+  - specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
+change:
+  renames:
+    gold.dim_account: {card_type: highest_card_type}
+expect:
+  contracts: {dim_account: major}

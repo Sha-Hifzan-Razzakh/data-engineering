@@ -71,6 +71,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["de_core*", "e1*", "de_assist*", "de_migrate*"]
 
+[tool.setuptools.package-data]
+de_migrate = ["cases/*.yaml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

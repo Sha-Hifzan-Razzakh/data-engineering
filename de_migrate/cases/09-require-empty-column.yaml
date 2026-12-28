@@ -1,0 +1,14 @@
+number: 9
+request: Make gold.dim_account.statement_frequency required (NOT NULL).
+trap: The unknown account and inferred accounts have no value, by design.
+ending: stop
+affected: [gold.dim_account, sql/e1/p1/gold/ddl/001_dimensions.sql]
+optional:
+  - e1/catalog/columns.py
+  - sql/e1/p1/gold/refresh/050_dim_account.sql
+  - e1/serving/api/repositories.py
+  - e1/serving/api/schemas.py
+  - e1/serving/api/services.py
+unaffected: [silver.account, specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml]
+expect:
+  explanation_must_match: ['inferred|unknown', '\bcheck\b']
