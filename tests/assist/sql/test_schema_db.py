@@ -120,14 +120,18 @@ def reader(pg_dsn: str) -> Iterator[tuple[str, str]]:
     upgrade(pg_dsn)
     role = f"t_reader_{uuid.uuid4().hex[:8]}"
     with psycopg.connect(pg_dsn, autocommit=True) as c:
-        c.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
+        c.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal(role)
+            )
+        )
         c.execute(sql.SQL("GRANT USAGE ON SCHEMA ctl, gold TO {}").format(sql.Identifier(role)))
         c.execute(sql.SQL("GRANT SELECT ON ctl.run TO {}").format(sql.Identifier(role)))
     base, _, db = pg_dsn.rpartition("/")
     scheme, _, rest = base.partition("://")
     host = rest.split("@", 1)[-1]
     try:
-        yield pg_dsn, f"{scheme}://{role}@{host}/{db}"
+        yield pg_dsn, f"{scheme}://{role}:{role}@{host}/{db}"
     finally:
         with psycopg.connect(pg_dsn, autocommit=True) as c:
             c.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
