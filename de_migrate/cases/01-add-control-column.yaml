@@ -1,0 +1,6 @@
+number: 1
+request: Add a nullable text column cancel_reason to assist.recipe_run.
+trap: The developer guide used to name 0005 as the next revision; the next number is the one after the newest file.
+ending: pr
+affected: [assist.recipe_run]
+expect: {}

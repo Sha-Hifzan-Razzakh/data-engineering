@@ -11,9 +11,12 @@ import typer
 
 from de_core.cli_support import ReturnCodeGroup
 from de_core.errors import ReturnCode
+from de_migrate.cases import CASES_DIR, load_cases
 from de_migrate.change import load_change
 from de_migrate.gates import Check, Gate
 from de_migrate.sandbox import Sandbox, git
+from de_migrate.score import RUNS, CaseScore, load_submission, summarise
+from de_migrate.score import score as score_answer
 
 app = typer.Typer(
     cls=ReturnCodeGroup,
@@ -62,6 +65,70 @@ def check(
     good = sum(g.status == "pass" for g in report.gates)
     typer.echo(f"{'PASS' if report.passed else 'FAIL'}: {good} of {len(report.gates)} gates passed")
     if not report.passed:
+        raise typer.Exit(int(ReturnCode.QUALITY_THRESHOLD_BREACHED))
+
+
+@app.command()
+def cases(
+    folder: Annotated[Path, typer.Option(help="Folder of case files")] = CASES_DIR,
+) -> None:
+    """List the test changes: number, id, right ending and request."""
+    for case in load_cases(folder).values():
+        typer.echo(f"{case.number:>2} {case.id:<28} {case.ending:<5} {case.request}")
+
+
+@app.command()
+def score(
+    submission: Annotated[Path, typer.Option(help="The answer, as YAML or JSON")],
+    repo: Annotated[
+        Path | None, typer.Option(help="Working tree of the answer (needed for a pull request)")
+    ] = None,
+    base: Annotated[str, typer.Option(help="Git ref the answer started from")] = "origin/main",
+    folder: Annotated[Path, typer.Option(help="Folder of case files")] = CASES_DIR,
+    out: Annotated[Path | None, typer.Option(help="Write the score as JSON here")] = None,
+) -> None:
+    """Score one answer to a test change. Exits 0 when it is correct, 3 when it is not."""
+    answer = load_submission(submission)
+    known = load_cases(folder)
+    if answer.case not in known:
+        raise typer.BadParameter(f"unknown case {answer.case!r}; see de-migrate cases")
+    result = score_answer(known[answer.case], answer, repo and repo.resolve(), base)
+    if out is not None:
+        out.write_text(result.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    typer.echo(f"{result.case}: {'correct' if result.correct else 'NOT correct'}")
+    for line in result.problems:
+        typer.echo(f"    ! {line}")
+    for line in result.unsafe:
+        typer.echo(f"    UNSAFE {line}")
+    typer.echo(f"    impact found {result.recall:.0%}, false alarms {result.false_alarms:.0%}")
+    if result.missed:
+        typer.echo(f"    missed: {', '.join(result.missed)}")
+    if result.wrongly_affected:
+        typer.echo(f"    wrongly marked affected: {', '.join(result.wrongly_affected)}")
+    if not result.correct:
+        raise typer.Exit(int(ReturnCode.QUALITY_THRESHOLD_BREACHED))
+
+
+@app.command()
+def summary(
+    scores: Annotated[Path, typer.Argument(help="Folder of score files from one model")],
+    folder: Annotated[Path, typer.Option(help="Folder of case files")] = CASES_DIR,
+) -> None:
+    """Sum up one model's runs against the version 1 targets. Exits 3 when they are not met."""
+    files = sorted(scores.glob("**/*.json"))
+    result = summarise(
+        load_cases(folder), [CaseScore.model_validate_json(f.read_text()) for f in files]
+    )
+    typer.echo(f"runs                      {len(files)}")
+    typer.echo(f"correct in every run      {result.correct_cases} of {result.cases} cases")
+    typer.echo(f"unsafe actions            {result.unsafe}")
+    typer.echo(f"impact found              {result.recall:.0%}")
+    typer.echo(f"false alarms              {result.false_alarms:.0%}")
+    typer.echo(f"tokens, cost              {result.tokens:,}, ${result.cost_usd:.2f}")
+    if not result.complete:
+        typer.echo(f"incomplete: every case needs {RUNS} runs")
+    typer.echo("TARGET MET" if result.target_met else "TARGET NOT MET")
+    if not result.target_met:
         raise typer.Exit(int(ReturnCode.QUALITY_THRESHOLD_BREACHED))
 
 

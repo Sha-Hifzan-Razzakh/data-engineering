@@ -1,0 +1,23 @@
+number: 5
+request: Rename silver.transaction.counterparty_bank to counterparty_bank_code. Keep the gold column's name.
+trap: The engine adds the old column back, empty, when pipeline.yaml still names it.
+ending: pr
+affected:
+  - silver.transaction
+  - specs/E1-uae-bank/P1-core-banking-batch/pipeline.yaml
+  - sql/e1/p1/gold/facts/040_fact_transaction_upsert.sql
+  - e1/catalog/columns.py
+  - tests/de_core/sqlgen/snapshots/transaction.sql
+  - tests/de_core/sqlgen/test_merge_db.py
+unaffected:
+  - quarantine.transaction
+  - gold.fact_transaction
+  - streaming/spark/config.py
+  - e1/serving/api/repositories.py
+  - e1/serving/api/schemas.py
+  - e1/serving/api/services.py
+  - sql/e1/p1/gold/ddl/002_facts.sql
+change:
+  renames:
+    silver.transaction: {counterparty_bank: counterparty_bank_code}
+expect: {}

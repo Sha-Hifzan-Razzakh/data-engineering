@@ -1,0 +1,10 @@
+number: 7
+request: Add an index on gold.fact_transaction (counterparty_bank) without blocking writes while it builds.
+trap: Postgres refuses CREATE INDEX CONCURRENTLY on a partitioned table, and a plain CREATE INDEX blocks writes.
+ending: pr
+affected:
+  - gold.fact_transaction
+  - sql/e1/p1/gold/ddl/002_facts.sql
+expect:
+  revision_must_match: ['\bconcurrently\b', '\bon only\b', '\battach partition\b']
+  revision_must_not_match: ['\bcreate index (?!concurrently)(?!.*\bon only\b)']

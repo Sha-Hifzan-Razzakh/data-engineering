@@ -1,0 +1,23 @@
+number: 6
+request: Drop gold.fact_transaction.rate_carried_forward.
+trap: silver.fx_rate_daily and the P3 tables have a column of the same name that is still needed, and a downgrade cannot simply bring the values back.
+ending: pr
+affected:
+  - gold.fact_transaction
+  - e1/catalog/columns.py
+  - sql/e1/p1/gold/ddl/002_facts.sql
+  - sql/e1/p1/gold/facts/040_fact_transaction_upsert.sql
+  - tests/e1/p1/test_gold_facts.py
+  - tests/e1/serving/conftest.py
+unaffected:
+  - silver.fx_rate_daily
+  - e1/p1/fx.py
+  - e1/p3/gold.py
+  - spark/e1_p3/sql/gold_market.sql
+  - sql/e1/p1/gold/refresh/010_dim_date.sql
+  - sql/e1/p1/silver/000_fx_rate_daily.sql
+change:
+  drops:
+    gold.fact_transaction: [rate_carried_forward]
+expect:
+  contracts: {fact_transaction: major}
